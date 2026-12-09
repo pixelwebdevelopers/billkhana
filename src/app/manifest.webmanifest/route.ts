@@ -3,10 +3,10 @@ import { NextResponse } from "next/server";
 export async function GET() {
   return NextResponse.json(
     {
-      name: "BillKhana — Multi-Tenant Restaurant POS",
+      name: "BillKhana Restaurant POS",
       short_name: "BillKhana",
       description:
-        "Cloud & Offline-Ready Restaurant Point of Sale SaaS Platform",
+        "Cloud & Offline-Ready Restaurant Point of Sale Platform",
       start_url: "/",
       display: "standalone",
       background_color: "#fafaf9",

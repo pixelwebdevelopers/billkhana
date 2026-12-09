@@ -62,17 +62,30 @@ export default function TenantAdminDashboardPage() {
   const { tenant: slug } = useParams<{ tenant: string }>();
   const [days, setDays] = useState<7 | 30>(7);
   const [data, setData] = useState<DashboardData | null>(null);
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
     async function load() {
       setLoading(true);
+      setError("");
       try {
         const res = await fetch(`/api/t/${slug}/dashboard?days=${days}`);
+        if (res.status === 401) {
+          window.location.assign(`/${slug}/login`);
+          return;
+        }
         const json = await res.json();
         if (!active) return;
+        if (!res.ok || !json?.cards) {
+          setError(json?.error || "Failed to load dashboard");
+          setData(null);
+          return;
+        }
         setData(json);
+      } catch {
+        if (active) setError("Network error loading dashboard");
       } finally {
         if (active) setLoading(false);
       }
@@ -83,10 +96,20 @@ export default function TenantAdminDashboardPage() {
     };
   }, [slug, days]);
 
-  if (loading || !data) {
+  if (loading) {
     return (
       <div className="py-24 flex justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-orange-600" />
+      </div>
+    );
+  }
+
+  if (error || !data?.cards) {
+    return (
+      <div className="rounded-2xl bg-white p-8 border border-stone-200 text-center space-y-2">
+        <p className="text-sm font-semibold text-red-600">
+          {error || "Unable to load dashboard data"}
+        </p>
       </div>
     );
   }

@@ -107,9 +107,7 @@ export default function TenantPosPage() {
   const [customers, setCustomers] = useState<Customer[]>([]);
 
   // Offline & Sync state
-  const [isOnline, setIsOnline] = useState(
-    typeof navigator !== "undefined" ? navigator.onLine : true
-  );
+  const [isOnline, setIsOnline] = useState(true);
   const [pendingCount, setPendingCount] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const syncInFlightRef = useRef(false);
@@ -304,6 +302,7 @@ export default function TenantPosPage() {
       toast.info("Offline mode active — orders will save locally");
     };
 
+    setIsOnline(navigator.onLine);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
 
@@ -680,10 +679,10 @@ export default function TenantPosPage() {
       </header>
 
       {/* Main 2-Pane Split */}
-      <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
         {/* Left: Search, Categories & Product Grid */}
         <div
-          className={`flex-1 flex flex-col min-w-0 overflow-hidden p-3 sm:p-4 gap-3 ${
+          className={`flex-1 min-h-0 flex flex-col min-w-0 overflow-hidden p-3 sm:p-4 gap-3 ${
             mobileView === "cart" ? "hidden lg:flex" : "flex"
           }`}
         >
@@ -744,7 +743,7 @@ export default function TenantPosPage() {
           </div>
 
           {/* Product Grid */}
-          <div className="flex-1 overflow-y-auto pr-1">
+          <div className="flex-1 min-h-0 overflow-y-auto pr-1">
             {filteredProducts.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-stone-400">
                 <ShoppingBag className="h-12 w-12 mb-2 opacity-40" />
@@ -765,7 +764,7 @@ export default function TenantPosPage() {
                           : "border-stone-200"
                       }`}
                     >
-                      <div className="relative h-28 w-full bg-stone-100 overflow-hidden">
+                      <div className="relative h-28 w-full shrink-0 bg-stone-100 overflow-hidden">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={
@@ -900,7 +899,7 @@ export default function TenantPosPage() {
           </div>
 
           {/* Cart Items */}
-          <div className="flex-1 overflow-y-auto px-4 py-2 divide-y divide-stone-100">
+          <div className="flex-1 min-h-0 overflow-y-auto px-4 py-2 divide-y divide-stone-100">
             {cart.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-stone-400 py-8">
                 <p className="text-sm">Tap products to add to order</p>

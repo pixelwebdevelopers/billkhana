@@ -298,7 +298,7 @@ export default function SuperAdminDashboardPage() {
                 BillKhana Super Admin
               </div>
               <div className="text-xs text-stone-500">
-                Multi-Tenant SaaS Control Center
+                BillKhana Restaurant POS Control Center
               </div>
             </div>
           </div>

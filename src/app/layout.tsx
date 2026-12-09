@@ -4,9 +4,9 @@ import { ToastProvider } from "@/components/ToastProvider";
 import { ServiceWorkerRegistrar } from "@/components/ServiceWorkerRegistrar";
 
 export const metadata: Metadata = {
-  title: "BillKhana — Multi-Tenant Restaurant POS SaaS",
+  title: "BillKhana Restaurant POS",
   description:
-    "Cloud & Offline-First Restaurant POS SaaS with custom tenant URLs, branding, thermal printing, and automatic MySQL sync.",
+    "Cloud & Offline-First Restaurant POS with custom restaurant URLs, branding, thermal printing, and automatic MySQL sync.",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,

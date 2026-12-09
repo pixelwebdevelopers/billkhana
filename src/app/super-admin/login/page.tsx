@@ -52,7 +52,7 @@ export default function SuperAdminLoginPage() {
             </div>
             <div>
               <h1 className="text-xl font-bold text-stone-900">
-                BillKhana SaaS Admin
+                BillKhana Admin
               </h1>
               <p className="text-xs text-stone-500">
                 Manage restaurant tenants & subscriptions
@@ -96,7 +96,7 @@ export default function SuperAdminLoginPage() {
               className="w-full rounded-xl bg-orange-600 py-3 text-sm font-semibold text-white hover:bg-orange-700 disabled:opacity-50 flex items-center justify-center gap-2 transition"
             >
               {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-              Sign In to SaaS Dashboard
+              Sign In to Admin Dashboard
             </button>
           </form>
         </div>

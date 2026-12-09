@@ -1,4 +1,4 @@
-const CACHE_NAME = "billkhana-pos-v2";
+const CACHE_NAME = "billkhana-pos-v3";
 const STATIC_ASSETS = [
   "/",
   "/manifest.webmanifest",
@@ -25,8 +25,8 @@ self.addEventListener("activate", (event) => {
           keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))
         )
       )
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener("fetch", (event) => {
@@ -36,7 +36,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never cache super-admin or auth/mutation APIs
+  // Never cache super-admin, auth, or mutation APIs
   if (
     url.pathname.startsWith("/api/super-admin") ||
     url.pathname.includes("/auth/")
@@ -44,9 +44,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Cache-first for static Next chunks, icons, and uploaded R2/DB images
+  // Cache-first for immutable icons and uploaded R2/DB images
   if (
-    url.pathname.startsWith("/_next/static/") ||
     url.pathname.startsWith("/icons/") ||
     url.pathname.startsWith("/api/images/") ||
     url.pathname.startsWith("/api/r2/") ||
@@ -67,8 +66,10 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Network-first with cache fallback for POS pages, receipts, manifests & init APIs
+  // Network-first with cache fallback for Next.js static chunks, pages, receipts, manifests & init APIs
+  // (Ensures dev/new deploys never serve stale JS chunks while still working 100% offline)
   if (
+    url.pathname.startsWith("/_next/static/") ||
     request.mode === "navigate" ||
     url.pathname.endsWith("/pos/init") ||
     url.pathname.endsWith("/public") ||
@@ -87,7 +88,6 @@ self.addEventListener("fetch", (event) => {
           const cached = await caches.match(request);
           if (cached) return cached;
 
-          // Fallback for offline receipt routes: reuse any cached tenant POS or receipt shell
           if (request.mode === "navigate") {
             const parts = url.pathname.split("/").filter(Boolean);
             if (parts.length >= 2) {
