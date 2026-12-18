@@ -98,6 +98,9 @@ export async function middleware(request: NextRequest) {
     const isAuthedForTenant =
       session !== null && session.tenantSlug === tenantSlug;
 
+    const requestHeaders = new Headers(request.headers);
+    requestHeaders.set("x-billkhana-tenant", tenantSlug);
+
     if (rest === "login") {
       if (isAuthedForTenant) {
         const target =
@@ -106,7 +109,7 @@ export async function middleware(request: NextRequest) {
             : `/${tenantSlug}/pos`;
         return NextResponse.redirect(new URL(target, request.url));
       }
-      return NextResponse.next();
+      return NextResponse.next({ request: { headers: requestHeaders } });
     }
 
     if (!isAuthedForTenant) {
@@ -119,7 +122,7 @@ export async function middleware(request: NextRequest) {
       return NextResponse.redirect(new URL(`/${tenantSlug}/pos`, request.url));
     }
 
-    return NextResponse.next();
+    return NextResponse.next({ request: { headers: requestHeaders } });
   }
 
   return NextResponse.next();

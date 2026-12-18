@@ -42,8 +42,19 @@ export function InstallPwaButton({
       (ua.includes("Mac") && "ontouchend" in document);
     setIsIos(ios);
 
+    // Pick up early beforeinstallprompt captured in RootLayout <head>
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const earlyPrompt = (window as any).__deferredPwaPrompt as
+      | BeforeInstallPromptEvent
+      | undefined;
+    if (earlyPrompt) {
+      setDeferredPrompt(earlyPrompt);
+    }
+
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (window as any).__deferredPwaPrompt = e;
       setDeferredPrompt(e as BeforeInstallPromptEvent);
     };
 

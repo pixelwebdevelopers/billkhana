@@ -27,7 +27,6 @@ export async function generateMetadata({
   return {
     title: `${displayName} — POS`,
     description: `Point of Sale for ${displayName}`,
-    manifest: `/api/t/${tenant.slug}/manifest`,
     appleWebApp: {
       capable: true,
       statusBarStyle: "default",
