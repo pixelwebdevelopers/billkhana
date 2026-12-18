@@ -31,12 +31,14 @@ export async function GET(
   const customers = await query<RowDataPacket[]>(
     `SELECT
        c.id, c.name, c.phone, c.notes, c.created_at,
+       COALESCE(SUM(CASE WHEN l.type = 'credit_sale' THEN l.amount ELSE 0 END), 0) AS total_credit,
+       COALESCE(SUM(CASE WHEN l.type = 'payment' THEN l.amount ELSE 0 END), 0) AS total_paid,
        COALESCE(SUM(CASE WHEN l.type = 'credit_sale' THEN l.amount WHEN l.type = 'payment' THEN -l.amount ELSE l.amount END), 0) AS balance
      FROM customers c
      LEFT JOIN customer_ledger l ON l.customer_id = c.id AND l.tenant_id = c.tenant_id
      WHERE ${where.join(" AND ")}
      GROUP BY c.id
-     ORDER BY c.name ASC`,
+     ORDER BY balance DESC, c.name ASC`,
     params
   );
 

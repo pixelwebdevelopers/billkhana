@@ -16,6 +16,7 @@ import {
   KeyRound,
   Menu,
   X,
+  Wallet,
 } from "lucide-react";
 
 export default function TenantAdminLayout({
@@ -46,6 +47,7 @@ export default function TenantAdminLayout({
     { href: `/${slug}/admin/products`, label: "Products & Menu", icon: Package },
     { href: `/${slug}/admin/orders`, label: "Orders / Sales", icon: Receipt },
     { href: `/${slug}/admin/reports`, label: "Reports", icon: BarChart3 },
+    { href: `/${slug}/admin/expenses`, label: "Expenses", icon: Wallet },
     { href: `/${slug}/admin/customers`, label: "Credit Accounts", icon: Users },
     { href: `/${slug}/admin/users`, label: "Users", icon: UserCog },
     { href: `/${slug}/admin/settings`, label: "Logo & Settings", icon: Settings },

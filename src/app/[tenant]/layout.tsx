@@ -1,8 +1,44 @@
 import React from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AlertOctagon, ArrowLeft } from "lucide-react";
 import { getTenantBySlug } from "@/lib/tenant";
+import { getTenantSettings } from "@/lib/settings";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ tenant: string }>;
+}): Promise<Metadata> {
+  const { tenant: slug } = await params;
+  const tenant = await getTenantBySlug(slug);
+  if (!tenant) {
+    return { title: "Not Found" };
+  }
+
+  const settings = await getTenantSettings(
+    tenant.id,
+    tenant.name,
+    tenant.logo_path || ""
+  );
+  const displayName = settings.restaurant_name || tenant.name;
+
+  return {
+    title: `${displayName} — POS`,
+    description: `Point of Sale for ${displayName}`,
+    manifest: `/api/t/${tenant.slug}/manifest`,
+    appleWebApp: {
+      capable: true,
+      statusBarStyle: "default",
+      title: displayName.slice(0, 12),
+    },
+    icons: {
+      icon: `/api/t/${tenant.slug}/icon?size=192`,
+      apple: `/api/t/${tenant.slug}/icon?size=192`,
+    },
+  };
+}
 
 export default async function TenantLayout({
   children,
@@ -48,10 +84,5 @@ export default async function TenantLayout({
     );
   }
 
-  return (
-    <>
-      <link rel="manifest" href={`/api/t/${tenant.slug}/manifest`} />
-      {children}
-    </>
-  );
+  return <>{children}</>;
 }

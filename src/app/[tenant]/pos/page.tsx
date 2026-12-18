@@ -28,6 +28,8 @@ import {
   WifiOff,
   RefreshCw,
   Store,
+  Wallet,
+  Users,
 } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -63,6 +65,7 @@ interface Customer {
   id: number;
   name: string;
   phone: string;
+  balance?: number;
 }
 
 interface CartItem {
@@ -142,6 +145,22 @@ export default function TenantPosPage() {
   const [newCustName, setNewCustName] = useState("");
   const [newCustPhone, setNewCustPhone] = useState("");
   const [creatingCustomer, setCreatingCustomer] = useState(false);
+
+  // POS Quick Expenses Modal
+  const [expensesModalOpen, setExpensesModalOpen] = useState(false);
+  const [todayExpenses, setTodayExpenses] = useState<
+    Array<{ id: number; title: string; category: string; amount: number }>
+  >([]);
+  const [todayExpenseTotal, setTodayExpenseTotal] = useState(0);
+  const [expTitle, setExpTitle] = useState("");
+  const [expCategory, setExpCategory] = useState("Kitchen Supplies");
+  const [expAmount, setExpAmount] = useState("");
+  const [expNote, setExpNote] = useState("");
+  const [savingExp, setSavingExp] = useState(false);
+
+  // POS Credit Customers Modal
+  const [creditListModalOpen, setCreditListModalOpen] = useState(false);
+  const [creditListSearch, setCreditListSearch] = useState("");
 
   const refreshPendingCount = useCallback(async () => {
     const list = await getPendingOrders(slug);
@@ -462,6 +481,18 @@ export default function TenantPosPage() {
     };
 
     await queueOfflineOrder(payload);
+    if (pType === "credit" && selectedCustomerId) {
+      const creditDelta = Math.max(0, totalAmount - paidAmount);
+      if (creditDelta > 0) {
+        setCustomers((prev) =>
+          prev.map((c) =>
+            c.id === selectedCustomerId
+              ? { ...c, balance: Number(c.balance || 0) + creditDelta }
+              : c
+          )
+        );
+      }
+    }
     await refreshPendingCount();
     setPaymentModal(null);
     clearCart();
@@ -476,10 +507,12 @@ export default function TenantPosPage() {
       return;
     }
 
+    const rawCreditPaid = Number(creditPaidNowInput || 0);
+    const safeCreditPaid = Number.isFinite(rawCreditPaid) ? rawCreditPaid : 0;
     const paidAmount =
       pType === "cash"
         ? Math.max(totalAmount, fromCents(cashReceivedCents))
-        : Math.max(0, Math.min(totalAmount, Number(creditPaidNowInput || 0)));
+        : Math.max(0, Math.min(totalAmount, safeCreditPaid));
 
     if (pType === "cash" && cashReceivedCents < totalCents) {
       toast.error("Cash received is less than total payable");
@@ -567,6 +600,63 @@ export default function TenantPosPage() {
     }
   }
 
+  async function openExpensesModal() {
+    setExpensesModalOpen(true);
+    try {
+      const res = await fetch(`/api/t/${slug}/expenses?type=daily`);
+      if (res.ok) {
+        const data = await res.json();
+        setTodayExpenses(data.expenses || []);
+        setTodayExpenseTotal(Number(data.summary?.todayTotal || 0));
+      }
+    } catch {
+      // ignore if offline
+    }
+  }
+
+  async function handleQuickExpense(e: React.FormEvent) {
+    e.preventDefault();
+    const numAmt = Number(expAmount);
+    if (!expTitle.trim() || !numAmt || numAmt <= 0) {
+      toast.error("Enter a valid expense title and amount");
+      return;
+    }
+    setSavingExp(true);
+    try {
+      const todayStr = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Karachi",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date());
+      const res = await fetch(`/api/t/${slug}/expenses`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: expTitle.trim(),
+          category: expCategory,
+          amount: numAmt,
+          expenseDate: todayStr,
+          note: expNote.trim() || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || "Failed to log expense");
+        return;
+      }
+      toast.success("Expense logged");
+      setExpTitle("");
+      setExpAmount("");
+      setExpNote("");
+      await openExpensesModal();
+    } catch {
+      toast.error("Cannot log expense while offline");
+    } finally {
+      setSavingExp(false);
+    }
+  }
+
   async function handleLogout() {
     await fetch(`/api/t/${slug}/auth/logout`, { method: "POST" });
     window.location.assign(`/${slug}/login`);
@@ -583,7 +673,7 @@ export default function TenantPosPage() {
   return (
     <div className="h-screen flex flex-col bg-stone-100 overflow-hidden">
       {/* Top Bar */}
-      <header className="shrink-0 bg-white border-b border-stone-200 px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
+      <header className="shrink-0 bg-white border-b border-stone-200 px-3 sm:px-5 min-h-14 py-1.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3 min-w-0">
           {tenant?.logo_path ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -607,7 +697,7 @@ export default function TenantPosPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <InstallPwaButton />
 
           <span
@@ -640,6 +730,27 @@ export default function TenantPosPage() {
               Sync ({pendingCount})
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={openExpensesModal}
+            className="flex items-center gap-1.5 rounded-xl border border-stone-200 px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+          >
+            <Wallet className="h-4 w-4 text-red-600" />
+            <span className="hidden md:inline">Expenses</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setCreditListSearch("");
+              setCreditListModalOpen(true);
+            }}
+            className="flex items-center gap-1.5 rounded-xl border border-stone-200 px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+          >
+            <Users className="h-4 w-4 text-amber-600" />
+            <span className="hidden md:inline">Credit</span>
+          </button>
 
           <Link
             href={`/${slug}/orders`}
@@ -826,7 +937,7 @@ export default function TenantPosPage() {
         >
           {/* Cart Header */}
           <div className="shrink-0 px-4 py-3 border-b border-stone-200 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={() => setMobileView("menu")}
@@ -1139,7 +1250,7 @@ export default function TenantPosPage() {
 
             {!showNewCustomer ? (
               <>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                   <div className="relative flex-1">
                     <Search className="h-4 w-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
@@ -1179,7 +1290,9 @@ export default function TenantPosPage() {
                       >
                         <span>{c.name}</span>
                         <span className="text-xs text-stone-500">
-                          {c.phone}
+                          {Number(c.balance || 0) > 0
+                            ? `Due: ${formatMoney(Number(c.balance), sym)}`
+                            : c.phone}
                         </span>
                       </button>
                     ))
@@ -1252,6 +1365,224 @@ export default function TenantPosPage() {
                 </div>
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* POS Quick Expenses Modal */}
+      {expensesModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto">
+          <div className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl space-y-4 my-8">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-bold text-stone-900">
+                  Today&apos;s Expenses
+                </h3>
+                <p className="text-xs text-stone-500">
+                  Today Total:{" "}
+                  <span className="font-bold text-red-600">
+                    {formatMoney(todayExpenseTotal, sym)}
+                  </span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setExpensesModalOpen(false)}
+                className="rounded-xl p-1.5 text-stone-400 hover:bg-stone-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleQuickExpense}
+              className="rounded-2xl bg-stone-50 p-3.5 border border-stone-200 space-y-2.5"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  required
+                  value={expTitle}
+                  onChange={(e) => setExpTitle(e.target.value)}
+                  placeholder="Expense title *"
+                  className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                />
+                <select
+                  value={expCategory}
+                  onChange={(e) => setExpCategory(e.target.value)}
+                  className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                >
+                  <option value="Kitchen Supplies">Kitchen Supplies</option>
+                  <option value="Meat & Poultry">Meat &amp; Poultry</option>
+                  <option value="Vegetables & Groceries">
+                    Vegetables &amp; Groceries
+                  </option>
+                  <option value="Gas & Fuel">Gas &amp; Fuel</option>
+                  <option value="Electricity & Utilities">
+                    Electricity &amp; Utilities
+                  </option>
+                  <option value="Staff & Wages">Staff &amp; Wages</option>
+                  <option value="Packaging">Packaging</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  required
+                  min="1"
+                  step="0.01"
+                  value={expAmount}
+                  onChange={(e) => setExpAmount(e.target.value)}
+                  placeholder={`Amount (${sym}) *`}
+                  className="w-32 rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-semibold"
+                />
+                <input
+                  type="text"
+                  value={expNote}
+                  onChange={(e) => setExpNote(e.target.value)}
+                  placeholder="Note (optional)"
+                  className="flex-1 rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={savingExp}
+                  className="rounded-xl bg-orange-600 px-4 py-2 text-xs font-bold text-white hover:bg-orange-700 disabled:opacity-50"
+                >
+                  {savingExp ? "Saving..." : "Log"}
+                </button>
+              </div>
+            </form>
+
+            <div className="max-h-56 overflow-y-auto divide-y divide-stone-100 rounded-xl border border-stone-200">
+              {todayExpenses.length === 0 ? (
+                <div className="p-6 text-center text-xs text-stone-400">
+                  No expenses logged today
+                </div>
+              ) : (
+                todayExpenses.map((ex) => (
+                  <div
+                    key={ex.id}
+                    className="px-3.5 py-2.5 flex items-center justify-between text-xs"
+                  >
+                    <div>
+                      <div className="font-semibold text-stone-900">
+                        {ex.title}
+                      </div>
+                      <div className="text-stone-400">{ex.category}</div>
+                    </div>
+                    <div className="font-bold text-red-600">
+                      {formatMoney(ex.amount, sym)}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* POS Credited Customers Modal */}
+      {creditListModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto">
+          <div className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl space-y-4 my-8">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-bold text-stone-900">
+                  Credited Customers (Due Balances)
+                </h3>
+                <p className="text-xs text-stone-500">
+                  Total Receivable:{" "}
+                  <span className="font-bold text-amber-700">
+                    {formatMoney(
+                      customers.reduce(
+                        (s, c) => s + Math.max(0, Number(c.balance || 0)),
+                        0
+                      ),
+                      sym
+                    )}
+                  </span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCreditListModalOpen(false)}
+                className="rounded-xl p-1.5 text-stone-400 hover:bg-stone-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="relative">
+              <Search className="h-4 w-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={creditListSearch}
+                onChange={(e) => setCreditListSearch(e.target.value)}
+                placeholder="Search customer name or phone..."
+                className="w-full rounded-xl border border-stone-300 pl-9 pr-3 py-2 text-xs"
+              />
+            </div>
+
+            <div className="max-h-64 overflow-y-auto divide-y divide-stone-100 rounded-xl border border-stone-200">
+              {customers
+                .filter((c) => Number(c.balance || 0) > 0)
+                .filter(
+                  (c) =>
+                    !creditListSearch.trim() ||
+                    c.name
+                      .toLowerCase()
+                      .includes(creditListSearch.trim().toLowerCase()) ||
+                    c.phone
+                      .toLowerCase()
+                      .includes(creditListSearch.trim().toLowerCase())
+                ).length === 0 ? (
+                <div className="p-6 text-center text-xs text-stone-400">
+                  No customers with outstanding balance
+                </div>
+              ) : (
+                customers
+                  .filter((c) => Number(c.balance || 0) > 0)
+                  .filter(
+                    (c) =>
+                      !creditListSearch.trim() ||
+                      c.name
+                        .toLowerCase()
+                        .includes(creditListSearch.trim().toLowerCase()) ||
+                      c.phone
+                        .toLowerCase()
+                        .includes(creditListSearch.trim().toLowerCase())
+                  )
+                  .map((c) => (
+                    <div
+                      key={c.id}
+                      className="px-3.5 py-2.5 flex items-center justify-between text-xs"
+                    >
+                      <div>
+                        <div className="font-semibold text-stone-900">
+                          {c.name}
+                        </div>
+                        <div className="text-stone-400">
+                          {c.phone || "No phone"}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2.5">
+                        <span className="font-bold text-amber-700">
+                          {formatMoney(Number(c.balance || 0), sym)}
+                        </span>
+                        {user?.role === "admin" && (
+                          <Link
+                            href={`/${slug}/admin/customers/${c.id}`}
+                            className="rounded-lg border border-stone-200 px-2 py-1 text-[11px] font-semibold text-stone-700 hover:bg-stone-100"
+                          >
+                            Ledger
+                          </Link>
+                        )}
+                      </div>
+                    </div>
+                  ))
+              )}
+            </div>
           </div>
         </div>
       )}

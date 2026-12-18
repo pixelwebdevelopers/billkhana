@@ -16,9 +16,17 @@ export async function GET(
   try {
     const sp = request.nextUrl.searchParams;
     const mode = sp.get("mode") === "month" ? "month" : "day";
+    const rawValue = sp.get("value") || "";
+    const validDay = /^\d{4}-\d{2}-\d{2}$/.test(rawValue);
+    const validMonth = /^\d{4}-\d{2}$/.test(rawValue);
     const value =
-      sp.get("value") ||
-      (mode === "month" ? getTodayDateStr().slice(0, 7) : getTodayDateStr());
+      mode === "month"
+        ? validMonth
+          ? rawValue
+          : getTodayDateStr().slice(0, 7)
+        : validDay
+        ? rawValue
+        : getTodayDateStr();
 
     const [startUtc, endUtc] =
       mode === "month" ? getMonthRangeUtc(value) : getDayRangeUtc(value);
@@ -30,8 +38,8 @@ export async function GET(
            COALESCE(SUM(CASE WHEN status = 'completed' THEN total ELSE 0 END), 0) AS total_revenue,
            COALESCE(SUM(CASE WHEN status = 'completed' THEN discount ELSE 0 END), 0) AS total_discount,
            COALESCE(SUM(CASE WHEN status = 'completed' THEN tax_amount ELSE 0 END), 0) AS total_tax,
-           COALESCE(SUM(CASE WHEN status = 'completed' AND payment_type = 'cash' THEN total ELSE 0 END), 0) AS cash_revenue,
-           COALESCE(SUM(CASE WHEN status = 'completed' AND payment_type = 'credit' THEN total ELSE 0 END), 0) AS credit_revenue,
+           COALESCE(SUM(CASE WHEN status = 'completed' AND payment_type = 'cash' THEN total WHEN status = 'completed' AND payment_type = 'credit' THEN LEAST(total, amount_paid) ELSE 0 END), 0) AS cash_revenue,
+           COALESCE(SUM(CASE WHEN status = 'completed' AND payment_type = 'credit' THEN GREATEST(0, total - amount_paid) ELSE 0 END), 0) AS credit_revenue,
            SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) AS cancelled_orders
          FROM orders
          WHERE tenant_id = ? AND created_at >= ? AND created_at < ?`,

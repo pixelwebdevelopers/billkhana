@@ -52,11 +52,11 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Tenant public APIs: /api/t/[tenant]/auth/*, /api/t/[tenant]/public, /api/t/[tenant]/manifest
+  // Tenant public APIs: /api/t/[tenant]/auth/*, /api/t/[tenant]/public, /api/t/[tenant]/manifest, /api/t/[tenant]/icon
   if (pathname.startsWith("/api/t/")) {
     const parts = pathname.split("/"); // ["", "api", "t", "<slug>", ...]
     const sub = parts[4] || "";
-    if (sub === "auth" || sub === "public" || sub === "manifest") {
+    if (sub === "auth" || sub === "public" || sub === "manifest" || sub === "icon") {
       return NextResponse.next();
     }
     const token = request.cookies.get(TENANT_SESSION_COOKIE)?.value;

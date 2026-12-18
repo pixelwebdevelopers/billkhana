@@ -29,10 +29,14 @@ export async function GET(
         [auth.tenant.id]
       ),
       query<RowDataPacket[]>(
-        `SELECT id, name, phone
-         FROM customers
-         WHERE tenant_id = ?
-         ORDER BY name ASC`,
+        `SELECT
+           c.id, c.name, c.phone,
+           COALESCE(SUM(CASE WHEN l.type = 'credit_sale' THEN l.amount WHEN l.type = 'payment' THEN -l.amount ELSE l.amount END), 0) AS balance
+         FROM customers c
+         LEFT JOIN customer_ledger l ON l.customer_id = c.id AND l.tenant_id = c.tenant_id
+         WHERE c.tenant_id = ?
+         GROUP BY c.id
+         ORDER BY c.name ASC`,
         [auth.tenant.id]
       ),
       getTenantSettings(

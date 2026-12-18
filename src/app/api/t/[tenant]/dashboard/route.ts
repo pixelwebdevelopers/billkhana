@@ -57,6 +57,28 @@ export async function GET(
       [auth.tenant.id]
     );
 
+    const [expenseRows] = await Promise.all([
+      query<RowDataPacket[]>(
+        `SELECT
+           COALESCE(SUM(CASE WHEN expense_date = ? THEN amount ELSE 0 END), 0) AS today_expenses,
+           COALESCE(SUM(CASE WHEN expense_date >= ? AND expense_date < ? THEN amount ELSE 0 END), 0) AS month_expenses
+         FROM expenses
+         WHERE tenant_id = ?`,
+        [
+          todayStr,
+          `${monthStr}-01`,
+          (() => {
+            const [cy, cm] = monthStr.split("-").map(Number);
+            return cm === 12
+              ? `${cy + 1}-01-01`
+              : `${cy}-${String(cm + 1).padStart(2, "0")}-01`;
+          })(),
+          auth.tenant.id,
+        ]
+      ),
+    ]);
+    const expenseRow = expenseRows[0];
+
     const [ty, tm, td] = todayStr.split("-").map(Number);
     const dateLabels: string[] = [];
     for (let i = days - 1; i >= 0; i--) {
@@ -67,7 +89,7 @@ export async function GET(
     const [, rangeEnd] = getDayRangeUtc(dateLabels[dateLabels.length - 1], tz);
 
     const recentOrders = await query<RowDataPacket[]>(
-      `SELECT total, payment_type, created_at
+      `SELECT total, amount_paid, payment_type, created_at
        FROM orders
        WHERE tenant_id = ? AND status = 'completed' AND created_at >= ? AND created_at < ?`,
       [auth.tenant.id, rangeStart, rangeEnd]
@@ -101,14 +123,17 @@ export async function GET(
       const localDate = fmt.format(new Date(o.created_at));
       const bucket = dayBuckets.get(localDate);
       const total = Number(o.total || 0);
+      const paid = Number(o.amount_paid || 0);
+      const cashPart = o.payment_type === "cash" ? total : Math.min(total, paid);
+      const creditPart = o.payment_type === "credit" ? Math.max(0, total - paid) : 0;
       if (bucket) {
         bucket.sales += total;
         bucket.orders += 1;
-        if (o.payment_type === "cash") bucket.cash += total;
-        else bucket.credit += total;
+        bucket.cash += cashPart;
+        bucket.credit += creditPart;
       }
-      if (o.payment_type === "cash") splitCash += total;
-      else splitCredit += total;
+      splitCash += cashPart;
+      splitCredit += creditPart;
     }
 
     const dailySeries = Array.from(dayBuckets.values()).map((b) => ({
@@ -146,6 +171,8 @@ export async function GET(
         creditGivenToday: Number(todayRow?.credit_given || 0),
         monthSales: Number(monthRow?.month_sales || 0),
         totalOutstandingCredit: Number(creditRow?.total_outstanding || 0),
+        todayExpenses: Number(expenseRow?.today_expenses || 0),
+        monthExpenses: Number(expenseRow?.month_expenses || 0),
       },
       charts: {
         dailySeries,

@@ -23,8 +23,14 @@ interface ItemRow {
 
 export default function TenantAdminReportsPage() {
   const { tenant: slug } = useParams<{ tenant: string }>();
+  const todayLocal = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
   const [mode, setMode] = useState<"day" | "month">("day");
-  const [value, setValue] = useState(new Date().toISOString().slice(0, 10));
+  const [value, setValue] = useState(todayLocal);
   const [summary, setSummary] = useState<ReportSummary | null>(null);
   const [items, setItems] = useState<ItemRow[]>([]);
   const [sym, setSym] = useState("Rs.");
@@ -71,17 +77,13 @@ export default function TenantAdminReportsPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <select
             value={mode}
             onChange={(e) => {
               const m = e.target.value as "day" | "month";
               setMode(m);
-              setValue(
-                m === "month"
-                  ? new Date().toISOString().slice(0, 7)
-                  : new Date().toISOString().slice(0, 10)
-              );
+              setValue(m === "month" ? todayLocal.slice(0, 7) : todayLocal);
             }}
             className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm"
           >

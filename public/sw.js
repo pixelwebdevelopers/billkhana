@@ -1,4 +1,4 @@
-const CACHE_NAME = "billkhana-pos-v3";
+const CACHE_NAME = "billkhana-pos-v4";
 const STATIC_ASSETS = [
   "/",
   "/manifest.webmanifest",
@@ -44,7 +44,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Cache-first for immutable icons and uploaded R2/DB images
+  // Cache-first for immutable static icons and uploaded R2/DB images
   if (
     url.pathname.startsWith("/icons/") ||
     url.pathname.startsWith("/api/images/") ||
@@ -73,7 +73,8 @@ self.addEventListener("fetch", (event) => {
     request.mode === "navigate" ||
     url.pathname.endsWith("/pos/init") ||
     url.pathname.endsWith("/public") ||
-    url.pathname.endsWith("/manifest")
+    url.pathname.endsWith("/manifest") ||
+    url.pathname.endsWith("/icon")
   ) {
     event.respondWith(
       fetch(request)

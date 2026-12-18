@@ -4,7 +4,6 @@ import {
   Store,
   WifiOff,
   Printer,
-  ShieldCheck,
   BarChart3,
   Users,
   Globe,
@@ -18,27 +17,27 @@ import {
 const FEATURES = [
   {
     icon: Globe,
-    title: "Dedicated Tenant URLs",
+    title: "Dedicated Business URLs",
     description:
-      "Every restaurant gets its own branded portal like billkhana.com/xyzrestaurant with isolated data, staff, and menu.",
+      "Every business gets its own branded portal like billkhana.com/yourbusiness with isolated data, staff, and catalog.",
   },
   {
     icon: WifiOff,
     title: "Offline-First PWA POS",
     description:
-      "Internet down? Keep taking dine-in and takeaway orders without interruption. Orders queue locally and auto-sync when online.",
+      "Internet down? Keep billing counter, takeaway, or dine-in orders without interruption. Orders queue locally and auto-sync when online.",
   },
   {
     icon: Store,
     title: "Custom Logo & Branding",
     description:
-      "Each restaurant uploads its own logo, address, tax rate, currency symbol, and custom receipt footer.",
+      "Each business uploads its own logo, address, tax rate, currency symbol, and custom receipt footer.",
   },
   {
     icon: Printer,
     title: "Thermal Receipt Printing",
     description:
-      "Supports 58mm, 76mm, 80mm thermal printers plus A5/A4 sheets, with single-bill or per-item kitchen slip modes.",
+      "Supports 58mm, 76mm, 80mm thermal printers plus A5/A4 sheets, with single-bill or per-item slip modes.",
   },
   {
     icon: Users,
@@ -50,50 +49,7 @@ const FEATURES = [
     icon: BarChart3,
     title: "Real-Time Sales & Reports",
     description:
-      "Track daily and monthly revenue, cash vs. credit split, top-selling dishes, and exportable reports.",
-  },
-];
-
-const PLANS = [
-  {
-    name: "Starter",
-    price: "Rs. 2,500",
-    period: "/month",
-    description: "Perfect for single-counter cafes and fast food stalls.",
-    features: [
-      "Dedicated URL (billkhana.com/your-shop)",
-      "Offline PWA POS with auto-sync",
-      "Up to 2 staff accounts",
-      "80mm & 58mm thermal receipts",
-    ],
-    highlighted: false,
-  },
-  {
-    name: "Standard",
-    price: "Rs. 4,500",
-    period: "/month",
-    description: "Ideal for busy dine-in & takeaway restaurants.",
-    features: [
-      "Everything in Starter",
-      "Custom restaurant logo & branding",
-      "Customer Credit Ledger (Khata)",
-      "Up to 10 staff accounts & role control",
-      "Daily & monthly analytics dashboard",
-    ],
-    highlighted: true,
-  },
-  {
-    name: "Pro",
-    price: "Rs. 8,000",
-    period: "/month",
-    description: "For high-volume kitchens & multi-cashier operations.",
-    features: [
-      "Everything in Standard",
-      "Unlimited staff & cashier accounts",
-      "Per-item kitchen slip printing",
-      "Priority onboarding & backup support",
-    ],
-    highlighted: false,
+      "Track daily and monthly revenue, cash vs. credit split, top-selling items, expenses, and exportable reports.",
   },
 ];
 
@@ -101,49 +57,36 @@ export default function LandingPage() {
   return (
     <div className="min-h-screen bg-stone-50 text-stone-900">
       {/* Navigation */}
-      <header className="sticky top-0 z-40 bg-white/90 backdrop-blur border-b border-stone-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <Link href="/" className="flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-xl bg-orange-600 text-white flex items-center justify-center font-extrabold shadow-sm">
-              BK
-            </div>
-            <span className="text-xl font-extrabold tracking-tight text-stone-900">
-              Bill<span className="text-orange-600">Khana</span>
-            </span>
+      <header className="sticky top-0 z-40 bg-[#f8f0ed] border-b border-stone-200/80">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-18 py-2 flex items-center justify-between gap-4">
+          <Link href="/" className="flex items-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/billkhana-logo.jpg"
+              alt="BillKhana — POS For Every Business"
+              className="h-11 sm:h-12 w-auto object-contain"
+            />
           </Link>
 
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-stone-600">
-            <a href="#features" className="hover:text-stone-900 transition">
+          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-stone-700">
+            <a href="#features" className="hover:text-stone-950 transition">
               Features
             </a>
-            <a href="#offline" className="hover:text-stone-900 transition">
+            <a href="#offline" className="hover:text-stone-950 transition">
               Offline PWA
             </a>
-            <a href="#pricing" className="hover:text-stone-900 transition">
+            <a href="#pricing" className="hover:text-stone-950 transition">
               Pricing
             </a>
-            <Link
-              href="/demo-kitchen"
-              className="hover:text-orange-600 transition"
-            >
-              Live Demo POS
-            </Link>
           </nav>
 
           <div className="flex items-center gap-2.5">
-            <Link
-              href="/demo-kitchen"
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-sm font-semibold text-stone-700 hover:bg-stone-100 transition"
+            <a
+              href="#pricing"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-orange-600 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-700 transition shadow-sm"
             >
-              Demo POS
-            </Link>
-            <Link
-              href="/super-admin"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 px-4 py-2 text-sm font-semibold text-white hover:bg-stone-800 transition"
-            >
-              <ShieldCheck className="h-4 w-4 text-orange-400" />
-              Super Admin
-            </Link>
+              Get Started
+            </a>
           </div>
         </div>
       </header>
@@ -155,35 +98,36 @@ export default function LandingPage() {
             <div className="lg:col-span-7 space-y-6">
               <div className="inline-flex items-center gap-2 rounded-full bg-orange-100 px-3.5 py-1.5 text-xs font-semibold text-orange-800">
                 <Zap className="h-3.5 w-3.5" />
-                BillKhana Restaurant POS · Works Offline
+                BillKhana POS · For Every Business · Works Offline
               </div>
 
               <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-stone-900 leading-[1.1]">
-                Run Every Restaurant on{" "}
+                Run Every Business on{" "}
                 <span className="text-orange-600">BillKhana</span> — Even
                 Without Internet.
               </h1>
 
               <p className="text-lg text-stone-600 max-w-2xl leading-relaxed">
-                Launch branded restaurant POS portals in seconds with dedicated
-                URLs, custom logos, thermal receipt printing, customer credit
-                ledgers, and automatic offline-to-cloud MySQL sync.
+                Launch branded POS portals in seconds for retail shops,
+                restaurants, cafes, bakeries, and marts — with dedicated URLs,
+                custom logos, thermal receipts, customer credit ledgers, and
+                automatic offline-to-cloud sync.
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-2">
-                <Link
-                  href="/super-admin"
+                <a
+                  href="#pricing"
                   className="inline-flex items-center gap-2 rounded-2xl bg-orange-600 px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-orange-600/25 hover:bg-orange-700 transition"
                 >
-                  Open Admin Dashboard
+                  View Pricing
                   <ArrowRight className="h-4 w-4" />
-                </Link>
-                <Link
-                  href="/demo-kitchen"
+                </a>
+                <a
+                  href="#features"
                   className="inline-flex items-center gap-2 rounded-2xl border border-stone-300 bg-white px-6 py-3.5 text-sm font-bold text-stone-800 hover:bg-stone-100 transition"
                 >
-                  Try Demo Restaurant (/demo-kitchen)
-                </Link>
+                  Explore Features
+                </a>
               </div>
 
               <div className="flex flex-wrap items-center gap-6 pt-4 text-xs font-medium text-stone-500">
@@ -202,69 +146,15 @@ export default function LandingPage() {
               </div>
             </div>
 
-            {/* Right Visual Card */}
+            {/* Right Visual Preview */}
             <div className="lg:col-span-5">
-              <div className="rounded-3xl bg-stone-900 p-6 text-white shadow-2xl border border-stone-800 space-y-5">
-                <div className="flex items-center justify-between border-b border-stone-800 pb-4">
-                  <div className="flex items-center gap-2">
-                    <span className="h-3 w-3 rounded-full bg-red-500" />
-                    <span className="h-3 w-3 rounded-full bg-amber-400" />
-                    <span className="h-3 w-3 rounded-full bg-emerald-500" />
-                  </div>
-                  <div className="rounded-lg bg-stone-800 px-3 py-1 text-xs font-mono text-stone-300">
-                    billkhana.com/<span className="text-orange-400">xyzrestaurant</span>
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between rounded-2xl bg-stone-800/80 p-4">
-                    <div>
-                      <div className="text-xs text-stone-400">
-                        Tenant Status
-                      </div>
-                      <div className="font-bold text-base mt-0.5">
-                        XYZ Restaurant & BBQ
-                      </div>
-                    </div>
-                    <span className="rounded-full bg-emerald-500/20 text-emerald-300 px-3 py-1 text-xs font-semibold">
-                      Active
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="rounded-2xl bg-stone-800/60 p-4">
-                      <div className="text-xs text-stone-400">Sync Engine</div>
-                      <div className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-amber-300">
-                        <RefreshCw className="h-4 w-4" />
-                        Offline Queue Ready
-                      </div>
-                    </div>
-                    <div className="rounded-2xl bg-stone-800/60 p-4">
-                      <div className="text-xs text-stone-400">Thermal Print</div>
-                      <div className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-stone-100">
-                        <Printer className="h-4 w-4 text-orange-400" />
-                        80mm / 58mm
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="rounded-2xl bg-gradient-to-r from-orange-600 to-amber-600 p-4 flex items-center justify-between">
-                    <div>
-                      <div className="text-xs text-orange-100">
-                        Demo Credentials
-                      </div>
-                      <div className="text-sm font-bold">
-                        /demo-kitchen · admin / admin123
-                      </div>
-                    </div>
-                    <Link
-                      href="/demo-kitchen"
-                      className="rounded-xl bg-white text-stone-900 px-3.5 py-2 text-xs font-bold hover:bg-stone-100"
-                    >
-                      Launch
-                    </Link>
-                  </div>
-                </div>
+              <div className="w-full rounded-3xl overflow-hidden bg-stone-900 shadow-2xl border border-stone-200">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/images/hero-dashboard.png"
+                  alt="BillKhana Dashboard"
+                  className="w-full h-auto object-contain"
+                />
               </div>
             </div>
           </div>
@@ -276,11 +166,12 @@ export default function LandingPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="max-w-2xl mb-12">
             <h2 className="text-3xl font-extrabold text-stone-900">
-              Everything a Restaurant Needs, Built for Speed
+              Everything Your Business Needs, Built for Speed
             </h2>
             <p className="text-stone-600 mt-3">
-              Built from proven restaurant POS workflows with complete tenant
-              isolation, custom branding, and zero-downtime offline resilience.
+              Whether you run a retail store, restaurant, cafe, or wholesale
+              counter — get complete isolation, custom branding, and
+              zero-downtime offline billing.
             </p>
           </div>
 
@@ -353,91 +244,178 @@ export default function LandingPage() {
 
       {/* Pricing */}
       <section id="pricing" className="py-20 bg-white border-t border-stone-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6">
           <div className="text-center max-w-2xl mx-auto mb-12">
             <h2 className="text-3xl font-extrabold text-stone-900">
-              Simple Plans for Every Restaurant
+              Simple, Transparent Pricing
             </h2>
             <p className="text-stone-600 mt-3">
-              Activate or pause any restaurant subscription anytime from the
-              BillKhana Super Admin dashboard.
+              No complicated tiers or hidden packages. Every business gets every
+              feature at one flat rate.
             </p>
           </div>
 
-          <div className="grid md:grid-cols-3 gap-6">
-            {PLANS.map((plan) => (
-              <div
-                key={plan.name}
-                className={`rounded-3xl p-7 border flex flex-col justify-between ${
-                  plan.highlighted
-                    ? "bg-stone-900 text-white border-stone-900 shadow-xl"
-                    : "bg-stone-50 text-stone-900 border-stone-200"
-                }`}
-              >
-                <div>
-                  <div className="text-sm font-bold uppercase tracking-wider text-orange-500">
-                    {plan.name}
-                  </div>
-                  <div className="mt-3 flex items-baseline gap-1">
-                    <span className="text-3xl font-extrabold">{plan.price}</span>
-                    <span
-                      className={`text-sm ${
-                        plan.highlighted ? "text-stone-400" : "text-stone-500"
-                      }`}
-                    >
-                      {plan.period}
-                    </span>
-                  </div>
-                  <p
-                    className={`text-sm mt-2 ${
-                      plan.highlighted ? "text-stone-300" : "text-stone-600"
-                    }`}
-                  >
-                    {plan.description}
-                  </p>
-
-                  <ul className="mt-6 space-y-2.5 text-sm">
-                    {plan.features.map((feat) => (
-                      <li key={feat} className="flex items-start gap-2">
-                        <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
-                        <span>{feat}</span>
-                      </li>
-                    ))}
-                  </ul>
+          <div className="rounded-3xl bg-stone-900 text-white p-8 sm:p-10 shadow-2xl border border-stone-800">
+            <div className="grid sm:grid-cols-2 gap-6 pb-8 border-b border-stone-800">
+              <div className="rounded-2xl bg-stone-800/70 p-6 border border-stone-700/80">
+                <div className="text-xs font-bold uppercase tracking-wider text-orange-400">
+                  First-Time Setup
                 </div>
-
-                <Link
-                  href="/super-admin"
-                  className={`mt-8 block text-center rounded-xl py-2.5 text-sm font-bold transition ${
-                    plan.highlighted
-                      ? "bg-orange-600 text-white hover:bg-orange-700"
-                      : "bg-stone-900 text-white hover:bg-stone-800"
-                  }`}
-                >
-                  Provision Tenant
-                </Link>
+                <div className="mt-2 flex items-baseline gap-2">
+                  <span className="text-4xl font-extrabold">5,000</span>
+                  <span className="text-sm font-semibold text-stone-300">
+                    PKR (One-Time)
+                  </span>
+                </div>
+                <p className="text-xs text-stone-400 mt-2">
+                  Includes dedicated business URL, logo &amp; branding setup,
+                  catalog onboarding, and staff accounts.
+                </p>
               </div>
-            ))}
+
+              <div className="rounded-2xl bg-orange-600/15 p-6 border border-orange-500/40">
+                <div className="text-xs font-bold uppercase tracking-wider text-orange-400">
+                  Monthly Recurring
+                </div>
+                <div className="mt-2 flex items-baseline gap-2">
+                  <span className="text-4xl font-extrabold">3,000</span>
+                  <span className="text-sm font-semibold text-stone-300">
+                    PKR / month
+                  </span>
+                </div>
+                <p className="text-xs text-stone-300 mt-2">
+                  Flat monthly subscription for unlimited orders, offline PWA
+                  sync, thermal printing, and cloud backups.
+                </p>
+              </div>
+            </div>
+
+            <div className="pt-8 grid sm:grid-cols-2 gap-4 text-sm">
+              {[
+                "Dedicated Business URL (billkhana.com/your-name)",
+                "Offline-First PWA POS with Auto-Sync",
+                "Custom Business Logo & Receipt Branding",
+                "58mm, 76mm, 80mm Thermal & A4/A5 Printing",
+                "Customer Credit Accounts & Ledger (Khata)",
+                "Daily & Monthly Expenses Tracking",
+                "Unlimited Staff & Cashier Accounts",
+                "Real-Time Sales Dashboard & CSV Reports",
+              ].map((feat) => (
+                <div key={feat} className="flex items-start gap-2.5">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+                  <span className="text-stone-200">{feat}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-8 flex flex-wrap items-center justify-between gap-4 pt-6 border-t border-stone-800">
+              <div className="text-xs text-stone-400">
+                Simple one-time setup with flat monthly billing — all features included.
+              </div>
+              <a
+                href="#features"
+                className="rounded-xl bg-orange-600 px-6 py-2.5 text-sm font-bold text-white hover:bg-orange-700 transition"
+              >
+                Explore All Features
+              </a>
+            </div>
           </div>
         </div>
       </section>
 
       {/* Footer */}
-      <footer className="border-t border-stone-200 bg-stone-50 py-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-sm text-stone-500">
-          <div className="font-semibold text-stone-800">
-            BillKhana Restaurant POS · Built for Restaurants
+      <footer className="border-t border-stone-200 bg-stone-950 text-stone-300">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 grid sm:grid-cols-2 lg:grid-cols-4 gap-8">
+          <div className="sm:col-span-2 space-y-3">
+            <div className="inline-block rounded-xl bg-[#f8f0ed] px-3 py-1.5">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/images/billkhana-logo.jpg"
+                alt="BillKhana"
+                className="h-9 w-auto object-contain"
+              />
+            </div>
+            <p className="text-sm text-stone-400 max-w-md leading-relaxed">
+              BillKhana POS helps retail stores, restaurants, cafes, and growing
+              businesses manage sales, credit accounts, expenses, and thermal
+              billing — online or offline.
+            </p>
           </div>
-          <div className="flex items-center gap-6">
-            <Link href="/demo-kitchen" className="hover:text-stone-900">
-              Demo Restaurant
-            </Link>
-            <Link href="/super-admin" className="hover:text-stone-900">
-              Super Admin
-            </Link>
+
+          <div>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-white mb-3">
+              Platform
+            </h4>
+            <ul className="space-y-2 text-sm text-stone-400">
+              <li>
+                <a href="#features" className="hover:text-white transition">
+                  Features
+                </a>
+              </li>
+              <li>
+                <a href="#offline" className="hover:text-white transition">
+                  Offline PWA
+                </a>
+              </li>
+              <li>
+                <a href="#pricing" className="hover:text-white transition">
+                  Pricing (5,000 + 3,000 PKR)
+                </a>
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-white mb-3">
+              Capabilities
+            </h4>
+            <ul className="space-y-2 text-sm text-stone-400">
+              <li>Offline-First PWA POS</li>
+              <li>Thermal Receipt Printing</li>
+              <li>Credit Accounts &amp; Expenses</li>
+            </ul>
+          </div>
+        </div>
+
+        <div className="border-t border-stone-800">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-stone-400">
+            <div>
+              © {new Date().getFullYear()} BillKhana Restaurant POS. All rights
+              reserved.
+            </div>
+            <div>
+              Developed by{" "}
+              <a
+                href="https://pixelwebdevelopers.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-orange-400 hover:text-orange-300 underline underline-offset-2"
+              >
+                Pixel Web Developers
+              </a>
+            </div>
           </div>
         </div>
       </footer>
+
+      {/* Floating WhatsApp Button */}
+      <a
+        href="https://wa.me/923287623637"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Chat on WhatsApp (+92 328 762 3637)"
+        title="Chat on WhatsApp"
+        className="fixed bottom-6 right-6 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-orange-600 text-white shadow-xl shadow-orange-600/35 hover:bg-orange-700 hover:scale-105 active:scale-95 transition"
+      >
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 448 512"
+          className="h-7 w-7 fill-current"
+          aria-hidden="true"
+        >
+          <path d="M380.9 97.1C339 55.1 283.2 32 223.9 32c-122.4 0-222 99.6-222 222 0 39.1 10.2 77.3 29.6 111L0 480l117.7-30.9c32.4 17.7 68.9 27 106.1 27h.1c122.3 0 224.1-99.6 224.1-222 0-59.3-25.2-115-67.1-157zm-157 341.6c-33.2 0-65.7-8.9-94-25.7l-6.7-4-69.8 18.3L72 359.2l-4.4-7c-18.5-29.4-28.2-63.3-28.2-98.2 0-101.7 82.8-184.5 184.6-184.5 49.3 0 95.6 19.2 130.4 54.1 34.8 34.9 56.2 81.2 56.1 130.5 0 101.8-84.9 184.6-186.6 184.6zm101.2-138.2c-5.5-2.8-32.8-16.2-37.9-18-5.1-1.9-8.8-2.8-12.5 2.8-3.7 5.6-14.3 18-17.6 21.8-3.2 3.7-6.5 4.2-12 1.4-32.6-16.3-54-29.1-75.5-66-5.7-9.8 5.7-9.1 16.3-30.3 1.8-3.7.9-6.9-.5-9.7-1.4-2.8-12.5-30.1-17.1-41.2-4.5-10.8-9.1-9.3-12.5-9.5-3.2-.2-6.9-.2-10.6-.2-3.7 0-9.7 1.4-14.8 6.9-5.1 5.6-19.4 19-19.4 46.3 0 27.3 19.9 53.7 22.6 57.4 2.8 3.7 39.1 59.7 94.8 83.8 35.2 15.2 49 16.5 66.6 13.9 10.7-1.6 32.8-13.4 37.4-26.4 4.6-13 4.6-24.1 3.2-26.4-1.3-2.5-5-3.9-10.5-6.6z" />
+        </svg>
+      </a>
     </div>
   );
 }

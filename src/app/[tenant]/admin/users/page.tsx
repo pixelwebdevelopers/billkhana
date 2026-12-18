@@ -102,7 +102,8 @@ export default function TenantAdminUsersPage() {
       </div>
 
       <div className="rounded-2xl bg-white border border-stone-200 shadow-sm overflow-hidden">
-        <table className="w-full text-left text-sm">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
           <thead className="bg-stone-50 border-b border-stone-200 text-xs uppercase text-stone-500">
             <tr>
               <th className="px-4 py-3">Name</th>
@@ -137,7 +138,8 @@ export default function TenantAdminUsersPage() {
               </tr>
             ))}
           </tbody>
-        </table>
+          </table>
+        </div>
       </div>
 
       {modalOpen && (

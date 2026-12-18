@@ -25,6 +25,7 @@ export interface LocalCustomer {
   tenant_slug: string;
   name: string;
   phone: string;
+  balance?: number;
 }
 
 export interface LocalTenantMeta {
@@ -124,7 +125,7 @@ export async function savePosCache(
       image_path: string | null;
       sort_order?: number;
     }>;
-    customers: Array<{ id: number; name: string; phone: string }>;
+    customers: Array<{ id: number; name: string; phone: string; balance?: number }>;
   }
 ): Promise<void> {
   if (typeof window === "undefined") return;

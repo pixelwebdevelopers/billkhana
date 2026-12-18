@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { Loader2, Store, ArrowLeft } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
+import { InstallPwaButton } from "@/components/InstallPwaButton";
 
 interface PublicTenant {
   id: number;
@@ -131,6 +132,10 @@ export default function TenantLoginPage() {
               Sign In
             </button>
           </form>
+
+          <div className="mt-4">
+            <InstallPwaButton variant="login" tenantName={tenant?.name} />
+          </div>
 
           <div className="mt-6 pt-4 border-t border-stone-100 text-center text-[11px] text-stone-400">
             Powered by <span className="font-semibold text-stone-600">BillKhana</span> Restaurant POS
