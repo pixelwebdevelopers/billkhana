@@ -70,11 +70,11 @@ export default function TenantAdminLayout({
 
       {/* Sidebar */}
       <aside
-        className={`no-print fixed inset-y-0 left-0 z-50 w-64 bg-stone-900 text-stone-100 flex flex-col transition-transform lg:static lg:translate-x-0 shrink-0 ${
+        className={`no-print fixed inset-y-0 left-0 z-50 w-64 h-screen bg-stone-900 text-stone-100 flex flex-col transition-transform lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 shrink-0 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-stone-800">
+        <div className="shrink-0 flex items-center justify-between px-5 py-4 border-b border-stone-800">
           <div className="flex items-center gap-3 min-w-0">
             {logoPath ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -106,7 +106,7 @@ export default function TenantAdminLayout({
           </button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+        <nav className="flex-1 min-h-0 overflow-y-auto px-3 py-4 space-y-1">
           {navItems.map((item) => {
             const active = item.exact
               ? pathname === item.href
@@ -130,7 +130,7 @@ export default function TenantAdminLayout({
           })}
         </nav>
 
-        <div className="p-3 border-t border-stone-800 space-y-1.5">
+        <div className="shrink-0 p-3 border-t border-stone-800 space-y-1.5">
           <Link
             href={`/${slug}/pos`}
             className="flex items-center gap-3 rounded-xl bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600/30 px-3.5 py-2.5 text-sm font-semibold transition"
