@@ -16,7 +16,7 @@ export async function GET(
       )
     : null;
 
-  const displayName = settings?.restaurant_name || tenant?.name || "POS";
+  const displayName = settings?.restaurant_name || tenant?.name || "BillKhana POS";
   const shortName = displayName.slice(0, 12);
 
   return NextResponse.json(
@@ -25,23 +25,35 @@ export async function GET(
       name: displayName,
       short_name: shortName,
       description: `Offline-ready Point of Sale for ${displayName}`,
-      start_url: `/${slug}/pos`,
+      start_url: `/${slug}/login`,
       scope: `/${slug}/`,
       display: "standalone",
-      background_color: "#fafaf9",
+      background_color: "#f8f0ed",
       theme_color: "#ea580c",
       icons: [
         {
           src: `/api/t/${slug}/icon?size=192`,
           sizes: "192x192",
           type: "image/png",
-          purpose: "any maskable",
+          purpose: "any",
+        },
+        {
+          src: `/api/t/${slug}/icon?size=192`,
+          sizes: "192x192",
+          type: "image/png",
+          purpose: "maskable",
         },
         {
           src: `/api/t/${slug}/icon?size=512`,
           sizes: "512x512",
           type: "image/png",
-          purpose: "any maskable",
+          purpose: "any",
+        },
+        {
+          src: `/api/t/${slug}/icon?size=512`,
+          sizes: "512x512",
+          type: "image/png",
+          purpose: "maskable",
         },
       ],
     },

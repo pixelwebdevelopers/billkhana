@@ -3,9 +3,10 @@
 import React, { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { Loader2, Store, ArrowLeft } from "lucide-react";
+import { Loader2, Store, ArrowLeft, WifiOff } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
 import { InstallPwaButton } from "@/components/InstallPwaButton";
+import { getPosCache } from "@/lib/offline-db";
 
 interface PublicTenant {
   id: number;
@@ -24,14 +25,44 @@ export default function TenantLoginPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [hasOfflinePos, setHasOfflinePos] = useState(false);
+  const [isOffline, setIsOffline] = useState(false);
 
   useEffect(() => {
+    setIsOffline(typeof navigator !== "undefined" && !navigator.onLine);
+    const onOnline = () => setIsOffline(false);
+    const onOffline = () => setIsOffline(true);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+
     fetch(`/api/t/${slug}/public`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data?.tenant) setTenant(data.tenant);
       })
+      .catch(async () => {
+        const cached = await getPosCache(slug);
+        if (cached?.tenant) {
+          setTenant({
+            id: cached.tenant.id,
+            slug: cached.tenant.slug,
+            name: cached.tenant.name,
+            logo_path: cached.tenant.logo_path,
+            subscription_status: "active",
+          });
+        }
+      });
+
+    getPosCache(slug)
+      .then((cached) => {
+        if (cached?.products?.length) setHasOfflinePos(true);
+      })
       .catch(() => {});
+
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
   }, [slug]);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -133,8 +164,18 @@ export default function TenantLoginPage() {
             </button>
           </form>
 
-          <div className="mt-4">
+          <div className="mt-4 space-y-2.5">
             <InstallPwaButton variant="login" tenantName={tenant?.name} />
+
+            {hasOfflinePos && isOffline && (
+              <Link
+                href={`/${slug}/pos`}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-amber-100 border border-amber-300 px-4 py-2.5 text-sm font-semibold text-amber-900 hover:bg-amber-200 transition"
+              >
+                <WifiOff className="h-4 w-4" />
+                Open Offline POS
+              </Link>
+            )}
           </div>
 
           <div className="mt-6 pt-4 border-t border-stone-100 text-center text-[11px] text-stone-400">

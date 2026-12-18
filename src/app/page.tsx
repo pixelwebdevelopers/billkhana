@@ -1,4 +1,5 @@
 import React from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import {
   Store,
@@ -67,6 +68,10 @@ const FEATURES = [
       "Track daily and monthly revenue, cash vs. credit split, top-selling items, expenses, and exportable reports.",
   },
 ];
+
+export const metadata: Metadata = {
+  manifest: "/manifest.webmanifest",
+};
 
 export default function LandingPage() {
   return (

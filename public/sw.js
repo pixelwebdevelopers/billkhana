@@ -1,9 +1,10 @@
-const CACHE_NAME = "billkhana-pos-v4";
+const CACHE_NAME = "billkhana-pos-v5";
 const STATIC_ASSETS = [
   "/",
   "/manifest.webmanifest",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
+  "/icons/apple-touch-icon.png",
 ];
 
 self.addEventListener("install", (event) => {

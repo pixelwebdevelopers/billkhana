@@ -7,6 +7,10 @@ export const metadata: Metadata = {
   title: "BillKhana POS",
   description:
     "Cloud & Offline-First POS with custom business URLs, branding, thermal printing, and automatic sync.",
+  icons: {
+    icon: "/icons/icon-192.png",
+    apple: "/icons/apple-touch-icon.png",
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",

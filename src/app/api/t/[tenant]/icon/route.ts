@@ -1,3 +1,5 @@
+import fs from "fs";
+import path from "path";
 import { NextRequest, NextResponse } from "next/server";
 import sharp from "sharp";
 import { getTenantBySlug } from "@/lib/tenant";
@@ -22,9 +24,8 @@ export async function GET(
     : null;
 
   const logoPath = settings?.restaurant_logo || tenant?.logo_path || "";
-  const displayName = settings?.restaurant_name || tenant?.name || "POS";
 
-  // Try to build PNG icon from tenant's custom logo
+  // Try to build PNG icon from tenant's custom uploaded logo
   if (logoPath) {
     try {
       let rawBuffer: Buffer | null = null;
@@ -43,7 +44,7 @@ export async function GET(
         const png = await sharp(rawBuffer)
           .resize(size, size, {
             fit: "contain",
-            background: { r: 250, g: 250, b: 249, alpha: 1 },
+            background: { r: 248, g: 240, b: 237, alpha: 1 },
           })
           .png()
           .toBuffer();
@@ -57,27 +58,20 @@ export async function GET(
         });
       }
     } catch {
-      // Fallback to generated monogram below
+      // Fallback to default BillKhana icon below
     }
   }
 
-  // Fallback: crisp orange rounded icon with tenant initials
-  const initials =
-    displayName
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((w) => w[0]?.toUpperCase() || "")
-      .join("") || "BK";
+  // Fallback: serve the default BillKhana icon
+  const fallbackPath = path.resolve(
+    process.cwd(),
+    "public",
+    "icons",
+    `icon-${size}.png`
+  );
+  const fallbackBytes = fs.readFileSync(fallbackPath);
 
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 512 512">
-    <rect width="512" height="512" rx="108" fill="#ea580c"/>
-    <text x="256" y="310" font-family="Arial, sans-serif" font-size="200" font-weight="800" fill="#ffffff" text-anchor="middle">${initials}</text>
-  </svg>`;
-
-  const png = await sharp(Buffer.from(svg)).resize(size, size).png().toBuffer();
-
-  return new NextResponse(new Uint8Array(png), {
+  return new NextResponse(new Uint8Array(fallbackBytes), {
     status: 200,
     headers: {
       "Content-Type": "image/png",
