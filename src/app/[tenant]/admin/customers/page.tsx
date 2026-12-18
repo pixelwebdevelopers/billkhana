@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
 import { formatMoney } from "@/lib/money";
+import { getOfflineDb, enqueueSyncMutation } from "@/lib/offline-db";
+import { fetchWithTimeout } from "@/lib/offline-sync";
 
 interface CustomerRow {
   id: number;
@@ -39,14 +41,55 @@ export default function TenantAdminCustomersPage() {
 
   const loadCustomers = useCallback(async () => {
     try {
+      if (!navigator.onLine) throw new Error("offline");
       const [cRes, sRes] = await Promise.all([
-        fetch(`/api/t/${slug}/customers?q=${encodeURIComponent(search)}`),
-        fetch(`/api/t/${slug}/settings`),
+        fetchWithTimeout(
+          `/api/t/${slug}/customers?q=${encodeURIComponent(search)}`,
+          undefined,
+          6000
+        ),
+        fetchWithTimeout(`/api/t/${slug}/settings`, undefined, 6000),
       ]);
+      if (!cRes.ok) throw new Error("fetch failed");
       const data = await cRes.json();
-      const sData = await sRes.json();
-      setCustomers(data.customers || []);
+      const sData = sRes.ok ? await sRes.json() : {};
+      const list: CustomerRow[] = data.customers || [];
+      setCustomers(list);
       if (sData.settings?.currency_symbol) setSym(sData.settings.currency_symbol);
+
+      if (!search.trim()) {
+        const db = getOfflineDb();
+        await db.transaction("rw", db.customers, async () => {
+          await db.customers.where("tenant_slug").equals(slug).delete();
+          if (list.length) {
+            await db.customers.bulkPut(
+              list.map((c) => ({ ...c, tenant_slug: slug }))
+            );
+          }
+        });
+      }
+    } catch {
+      const db = getOfflineDb();
+      const local = await db.customers.where("tenant_slug").equals(slug).toArray();
+      const q = search.trim().toLowerCase();
+      setCustomers(
+        local
+          .filter(
+            (c) =>
+              !q ||
+              c.name.toLowerCase().includes(q) ||
+              c.phone.toLowerCase().includes(q)
+          )
+          .map((c) => ({
+            id: c.id,
+            name: c.name,
+            phone: c.phone,
+            notes: c.notes ?? null,
+            total_credit: c.total_credit ?? 0,
+            total_paid: c.total_paid ?? 0,
+            balance: c.balance ?? 0,
+          }))
+      );
     } finally {
       setLoading(false);
     }
@@ -59,12 +102,22 @@ export default function TenantAdminCustomersPage() {
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
+    const payload = {
+      name: form.name.trim(),
+      phone: form.phone.trim(),
+      notes: form.notes.trim() || null,
+    };
     try {
-      const res = await fetch(`/api/t/${slug}/customers`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
-      });
+      if (!navigator.onLine) throw new Error("offline");
+      const res = await fetchWithTimeout(
+        `/api/t/${slug}/customers`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        },
+        6000
+      );
       if (!res.ok) {
         const d = await res.json();
         toast.error(d.error || "Failed to add customer");
@@ -74,6 +127,30 @@ export default function TenantAdminCustomersPage() {
       setModalOpen(false);
       setForm({ name: "", phone: "", notes: "" });
       loadCustomers();
+    } catch {
+      const tempId = -Date.now();
+      const db = getOfflineDb();
+      await db.customers.put({
+        id: tempId,
+        tenant_slug: slug,
+        name: payload.name,
+        phone: payload.phone,
+        notes: payload.notes,
+        total_credit: 0,
+        total_paid: 0,
+        balance: 0,
+      });
+      await enqueueSyncMutation({
+        tenant_slug: slug,
+        entity: "customer",
+        action: "create",
+        local_id: tempId,
+        payload,
+      });
+      setModalOpen(false);
+      setForm({ name: "", phone: "", notes: "" });
+      await loadCustomers();
+      toast.info("Customer saved offline — will sync when online");
     } finally {
       setSaving(false);
     }

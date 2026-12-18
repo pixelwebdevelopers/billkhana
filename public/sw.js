@@ -1,4 +1,4 @@
-const CACHE_NAME = "billkhana-pos-v5";
+const CACHE_NAME = "billkhana-pos-v6";
 const STATIC_ASSETS = [
   "/",
   "/manifest.webmanifest",
@@ -37,7 +37,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never cache super-admin, auth, or mutation APIs
+  // Never cache super-admin or auth/mutation endpoints
   if (
     url.pathname.startsWith("/api/super-admin") ||
     url.pathname.includes("/auth/")
@@ -45,7 +45,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Cache-first for immutable static icons and uploaded R2/DB images
+  // Cache-first for immutable static icons & uploaded R2/DB images
   if (
     url.pathname.startsWith("/icons/") ||
     url.pathname.startsWith("/api/images/") ||
@@ -67,15 +67,15 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Network-first with cache fallback for Next.js static chunks, pages, receipts, manifests & init APIs
-  // (Ensures dev/new deploys never serve stale JS chunks while still working 100% offline)
+  const isRsc =
+    request.headers.get("RSC") === "1" || url.searchParams.has("_rsc");
+
+  // Network-first with cache fallback for JS/CSS chunks, pages, RSC, manifests, icons, and tenant GET APIs
   if (
     url.pathname.startsWith("/_next/static/") ||
     request.mode === "navigate" ||
-    url.pathname.endsWith("/pos/init") ||
-    url.pathname.endsWith("/public") ||
-    url.pathname.endsWith("/manifest") ||
-    url.pathname.endsWith("/icon")
+    isRsc ||
+    url.pathname.startsWith("/api/t/")
   ) {
     event.respondWith(
       fetch(request)
@@ -92,12 +92,20 @@ self.addEventListener("fetch", (event) => {
 
           if (request.mode === "navigate") {
             const parts = url.pathname.split("/").filter(Boolean);
-            if (parts.length >= 2) {
+            if (parts.length >= 1) {
               const posShell = await caches.match(`/${parts[0]}/pos`);
               if (posShell) return posShell;
+              const loginShell = await caches.match(`/${parts[0]}/login`);
+              if (loginShell) return loginShell;
             }
           }
-          return Response.error();
+          return new Response(
+            JSON.stringify({ offline: true, error: "Offline" }),
+            {
+              status: 503,
+              headers: { "Content-Type": "application/json" },
+            }
+          );
         })
     );
   }

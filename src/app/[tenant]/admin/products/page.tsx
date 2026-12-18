@@ -5,6 +5,8 @@ import { useParams } from "next/navigation";
 import { Plus, Trash2, Edit3, Upload, Loader2, X } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
 import { formatMoney } from "@/lib/money";
+import { getOfflineDb, enqueueSyncMutation } from "@/lib/offline-db";
+import { fetchWithTimeout, fileToDataUrl } from "@/lib/offline-sync";
 
 interface Category {
   id: number;
@@ -42,6 +44,7 @@ export default function TenantAdminProductsPage() {
     price: "",
     category_id: "" as number | "",
     image_path: "",
+    local_image_data_url: "" as string,
     is_active: true,
   });
   const [saving, setSaving] = useState(false);
@@ -49,14 +52,61 @@ export default function TenantAdminProductsPage() {
 
   const loadData = useCallback(async () => {
     try {
+      if (!navigator.onLine) throw new Error("offline");
       const [cRes, pRes] = await Promise.all([
-        fetch(`/api/t/${slug}/categories`),
-        fetch(`/api/t/${slug}/products`),
+        fetchWithTimeout(`/api/t/${slug}/categories`, undefined, 6000),
+        fetchWithTimeout(`/api/t/${slug}/products`, undefined, 6000),
       ]);
+      if (!cRes.ok || !pRes.ok) throw new Error("fetch failed");
       const cData = await cRes.json();
       const pData = await pRes.json();
-      setCategories(cData.categories || []);
-      setProducts(pData.products || []);
+      const cats: Category[] = cData.categories || [];
+      const prods: Product[] = pData.products || [];
+      setCategories(cats);
+      setProducts(prods);
+
+      const db = getOfflineDb();
+      await db.transaction("rw", [db.categories, db.products], async () => {
+        await db.categories.where("tenant_slug").equals(slug).delete();
+        await db.products.where("tenant_slug").equals(slug).delete();
+        if (cats.length) {
+          await db.categories.bulkPut(
+            cats.map((c) => ({ ...c, tenant_slug: slug }))
+          );
+        }
+        if (prods.length) {
+          await db.products.bulkPut(
+            prods.map((p) => ({ ...p, tenant_slug: slug }))
+          );
+        }
+      });
+    } catch {
+      const db = getOfflineDb();
+      const [localCats, localProds] = await Promise.all([
+        db.categories.where("tenant_slug").equals(slug).sortBy("sort_order"),
+        db.products.where("tenant_slug").equals(slug).sortBy("sort_order"),
+      ]);
+      setCategories(
+        localCats.map((c) => ({
+          id: c.id,
+          name: c.name,
+          sort_order: c.sort_order,
+          is_active: c.is_active ?? 1,
+        }))
+      );
+      setProducts(
+        localProds.map((p) => ({
+          id: p.id,
+          category_id: p.category_id,
+          category_name:
+            localCats.find((c) => c.id === p.category_id)?.name || null,
+          name: p.name,
+          price: p.price,
+          image_path: p.image_path,
+          is_active: p.is_active ?? 1,
+          sort_order: p.sort_order ?? 0,
+        }))
+      );
     } finally {
       setLoading(false);
     }
@@ -70,15 +120,21 @@ export default function TenantAdminProductsPage() {
     e.preventDefault();
     if (!newCatName.trim()) return;
     setAddingCat(true);
+    const payload = {
+      name: newCatName.trim(),
+      sort_order: categories.length + 1,
+    };
     try {
-      const res = await fetch(`/api/t/${slug}/categories`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: newCatName.trim(),
-          sort_order: categories.length + 1,
-        }),
-      });
+      if (!navigator.onLine) throw new Error("offline");
+      const res = await fetchWithTimeout(
+        `/api/t/${slug}/categories`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        },
+        6000
+      );
       if (!res.ok) {
         const d = await res.json();
         toast.error(d.error || "Failed to add category");
@@ -87,15 +143,59 @@ export default function TenantAdminProductsPage() {
       setNewCatName("");
       toast.success("Category added");
       loadData();
+    } catch {
+      const tempId = -Date.now();
+      const db = getOfflineDb();
+      await db.categories.put({
+        id: tempId,
+        tenant_slug: slug,
+        name: payload.name,
+        sort_order: payload.sort_order,
+        is_active: 1,
+      });
+      await enqueueSyncMutation({
+        tenant_slug: slug,
+        entity: "category",
+        action: "create",
+        local_id: tempId,
+        payload,
+      });
+      setCategories((prev) => [
+        ...prev,
+        { id: tempId, name: payload.name, sort_order: payload.sort_order, is_active: 1 },
+      ]);
+      setNewCatName("");
+      toast.info("Category saved offline — will sync when online");
     } finally {
       setAddingCat(false);
     }
   }
 
   async function handleDeleteCategory(id: number) {
-    await fetch(`/api/t/${slug}/categories/${id}`, { method: "DELETE" });
-    toast.success("Category deleted");
-    loadData();
+    try {
+      if (!navigator.onLine || id < 0) throw new Error("offline");
+      await fetchWithTimeout(
+        `/api/t/${slug}/categories/${id}`,
+        { method: "DELETE" },
+        6000
+      );
+      toast.success("Category deleted");
+      loadData();
+    } catch {
+      const db = getOfflineDb();
+      await db.categories.delete([slug, id]);
+      if (id > 0) {
+        await enqueueSyncMutation({
+          tenant_slug: slug,
+          entity: "category",
+          action: "delete",
+          local_id: id,
+          payload: {},
+        });
+      }
+      setCategories((prev) => prev.filter((c) => c.id !== id));
+      toast.info("Category removed locally");
+    }
   }
 
   function openCreateProduct() {
@@ -105,6 +205,7 @@ export default function TenantAdminProductsPage() {
       price: "",
       category_id: categories[0]?.id ?? "",
       image_path: "",
+      local_image_data_url: "",
       is_active: true,
     });
     setModalOpen(true);
@@ -117,6 +218,7 @@ export default function TenantAdminProductsPage() {
       price: String(p.price),
       category_id: p.category_id ?? "",
       image_path: p.image_path || "",
+      local_image_data_url: "",
       is_active: Boolean(p.is_active),
     });
     setModalOpen(true);
@@ -127,19 +229,33 @@ export default function TenantAdminProductsPage() {
     if (!file) return;
     setUploading(true);
     try {
+      if (!navigator.onLine) throw new Error("offline");
       const fd = new FormData();
       fd.append("file", file);
-      const res = await fetch(`/api/t/${slug}/uploads`, {
-        method: "POST",
-        body: fd,
-      });
+      const res = await fetchWithTimeout(
+        `/api/t/${slug}/uploads`,
+        { method: "POST", body: fd },
+        10000
+      );
       const data = await res.json();
       if (!res.ok) {
         toast.error(data.error || "Upload failed");
         return;
       }
-      setForm((prev) => ({ ...prev, image_path: data.path }));
+      setForm((prev) => ({
+        ...prev,
+        image_path: data.path,
+        local_image_data_url: "",
+      }));
       toast.success("Image uploaded");
+    } catch {
+      const dataUrl = await fileToDataUrl(file);
+      setForm((prev) => ({
+        ...prev,
+        image_path: dataUrl,
+        local_image_data_url: dataUrl,
+      }));
+      toast.info("Image saved locally — will upload to R2 when online");
     } finally {
       setUploading(false);
     }
@@ -148,22 +264,29 @@ export default function TenantAdminProductsPage() {
   async function handleSaveProduct(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
+    const payload = {
+      name: form.name.trim(),
+      price: Number(form.price),
+      category_id: form.category_id ? Number(form.category_id) : null,
+      image_path: form.local_image_data_url ? null : form.image_path || null,
+      is_active: form.is_active,
+    };
     try {
-      const payload = {
-        name: form.name.trim(),
-        price: Number(form.price),
-        category_id: form.category_id ? Number(form.category_id) : null,
-        image_path: form.image_path || null,
-        is_active: form.is_active,
-      };
+      if (!navigator.onLine || (editing && editing.id < 0)) {
+        throw new Error("offline");
+      }
       const url = editing
         ? `/api/t/${slug}/products/${editing.id}`
         : `/api/t/${slug}/products`;
-      const res = await fetch(url, {
-        method: editing ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      const res = await fetchWithTimeout(
+        url,
+        {
+          method: editing ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        },
+        7000
+      );
       if (!res.ok) {
         const d = await res.json();
         toast.error(d.error || "Failed to save product");
@@ -172,15 +295,66 @@ export default function TenantAdminProductsPage() {
       toast.success(editing ? "Product updated" : "Product created");
       setModalOpen(false);
       loadData();
+    } catch {
+      const db = getOfflineDb();
+      const targetId = editing ? editing.id : -Date.now();
+      const catName =
+        categories.find((c) => c.id === payload.category_id)?.name || null;
+
+      await db.products.put({
+        id: targetId,
+        tenant_slug: slug,
+        category_id: payload.category_id,
+        category_name: catName,
+        name: payload.name,
+        price: payload.price,
+        image_path: form.local_image_data_url || form.image_path || null,
+        is_active: payload.is_active ? 1 : 0,
+        sort_order: editing?.sort_order ?? products.length + 1,
+      });
+
+      await enqueueSyncMutation({
+        tenant_slug: slug,
+        entity: "product",
+        action: editing ? "update" : "create",
+        local_id: targetId,
+        payload,
+        local_image_data_url: form.local_image_data_url || null,
+      });
+
+      setModalOpen(false);
+      await loadData();
+      toast.info("Product saved locally — will sync when online");
     } finally {
       setSaving(false);
     }
   }
 
   async function handleDeleteProduct(id: number) {
-    await fetch(`/api/t/${slug}/products/${id}`, { method: "DELETE" });
-    toast.success("Product deleted");
-    loadData();
+    try {
+      if (!navigator.onLine || id < 0) throw new Error("offline");
+      await fetchWithTimeout(
+        `/api/t/${slug}/products/${id}`,
+        { method: "DELETE" },
+        6000
+      );
+      toast.success("Product deleted");
+      loadData();
+    } catch {
+      const db = getOfflineDb();
+      await db.products.delete([slug, id]);
+      if (id > 0) {
+        await enqueueSyncMutation({
+          tenant_slug: slug,
+          entity: "product",
+          action: "delete",
+          local_id: id,
+          payload: {},
+        });
+      }
+      setProducts((prev) => prev.filter((p) => p.id !== id));
+      toast.info("Product removed locally");
+    }
   }
 
   if (loading) {
@@ -195,9 +369,9 @@ export default function TenantAdminProductsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-stone-900">Menu & Products</h1>
+          <h1 className="text-2xl font-bold text-stone-900">Menu &amp; Products</h1>
           <p className="text-sm text-stone-500">
-            Manage categories, dishes, prices, and item photos
+            Manage categories, items, prices, and photos (works offline too)
           </p>
         </div>
         <button

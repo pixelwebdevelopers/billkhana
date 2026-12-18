@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams, usePathname } from "next/navigation";
 import Link from "next/link";
+import { syncAllPending } from "@/lib/offline-sync";
 import {
   LayoutDashboard,
   Package,
@@ -29,6 +30,17 @@ export default function TenantAdminLayout({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [tenantName, setTenantName] = useState(slug);
   const [logoPath, setLogoPath] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onOnline = () => {
+      syncAllPending(slug, true).catch(() => {});
+    };
+    window.addEventListener("online", onOnline);
+    if (navigator.onLine) {
+      syncAllPending(slug, true).catch(() => {});
+    }
+    return () => window.removeEventListener("online", onOnline);
+  }, [slug]);
 
   useEffect(() => {
     fetch(`/api/t/${slug}/public`)

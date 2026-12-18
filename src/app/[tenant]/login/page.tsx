@@ -6,7 +6,12 @@ import Link from "next/link";
 import { Loader2, Store, ArrowLeft, WifiOff } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
 import { InstallPwaButton } from "@/components/InstallPwaButton";
-import { getPosCache } from "@/lib/offline-db";
+import {
+  getPosCache,
+  saveOfflineUserCredential,
+  verifyOfflineUserCredential,
+} from "@/lib/offline-db";
+import { fetchWithTimeout } from "@/lib/offline-sync";
 
 interface PublicTenant {
   id: number;
@@ -69,22 +74,63 @@ export default function TenantLoginPage() {
     e.preventDefault();
     setLoading(true);
     try {
-      const res = await fetch(`/api/t/${slug}/auth/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
-      });
+      const res = await fetchWithTimeout(
+        `/api/t/${slug}/auth/login`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, password }),
+        },
+        7000
+      );
       const data = await res.json();
       if (!res.ok) {
         toast.error(data.error || "Invalid credentials");
         return;
       }
+
+      await saveOfflineUserCredential(slug, username.trim(), password, {
+        userId: data.user.id,
+        fullName: data.user.fullName,
+        role: data.user.role,
+      });
+
+      if (typeof window !== "undefined") {
+        localStorage.removeItem(`bk_offline_auth_${slug}`);
+      }
+
+      // Pre-warm POS route in Service Worker cache for offline use
+      fetch(`/${slug}/pos`).catch(() => {});
+
       toast.success(`Signed in as ${data.user.fullName}`);
       const target =
         data.user.role === "admin" ? `/${slug}/admin` : `/${slug}/pos`;
       window.location.assign(target);
     } catch {
-      toast.error("Network error while signing in");
+      // Offline / poor network fallback: verify against local Dexie credentials
+      const offlineUser = await verifyOfflineUserCredential(
+        slug,
+        username.trim(),
+        password
+      );
+      if (offlineUser) {
+        localStorage.setItem(
+          `bk_offline_auth_${slug}`,
+          JSON.stringify({
+            userId: offlineUser.userId,
+            username: offlineUser.username,
+            fullName: offlineUser.fullName,
+            role: offlineUser.role,
+            ts: Date.now(),
+          })
+        );
+        toast.info(`Signed in offline as ${offlineUser.fullName}`);
+        window.location.assign(`/${slug}/pos`);
+      } else {
+        toast.error(
+          "You are offline. Sign in online at least once on this device to enable offline login."
+        );
+      }
     } finally {
       setLoading(false);
     }

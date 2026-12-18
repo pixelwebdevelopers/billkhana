@@ -30,22 +30,25 @@ import {
   Store,
   Wallet,
   Users,
+  Printer,
+  Check,
 } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { InstallPwaButton } from "@/components/InstallPwaButton";
+import { ReceiptView, type ReceiptItem, type ReceiptOrder } from "@/components/ReceiptView";
 import { formatMoney, toCents, fromCents } from "@/lib/money";
 import type { AppSettings } from "@/lib/settings";
 import {
+  getOfflineDb,
   savePosCache,
   getPosCache,
   queueOfflineOrder,
-  getPendingOrders,
-  getDuePendingOrders,
-  markOrderRetryFailed,
-  removePendingOrder,
+  getPendingSyncCount,
+  enqueueSyncMutation,
   type OfflineOrderPayload,
 } from "@/lib/offline-db";
+import { fetchWithTimeout, syncAllPending } from "@/lib/offline-sync";
 
 interface Category {
   id: number;
@@ -162,9 +165,15 @@ export default function TenantPosPage() {
   const [creditListModalOpen, setCreditListModalOpen] = useState(false);
   const [creditListSearch, setCreditListSearch] = useState("");
 
+  // In-page Offline Receipt Print Modal (zero network/RSC required)
+  const [offlineReceiptModal, setOfflineReceiptModal] = useState<{
+    order: ReceiptOrder;
+    items: ReceiptItem[];
+  } | null>(null);
+
   const refreshPendingCount = useCallback(async () => {
-    const list = await getPendingOrders(slug);
-    setPendingCount(list.length);
+    const count = await getPendingSyncCount(slug);
+    setPendingCount(count);
   }, [slug]);
 
   const syncOfflineOrders = useCallback(
@@ -172,71 +181,27 @@ export default function TenantPosPage() {
       if (typeof navigator !== "undefined" && !navigator.onLine) return;
       if (syncInFlightRef.current) return;
 
-      const dueOrders = await getDuePendingOrders(slug, !silent);
-      if (dueOrders.length === 0) {
-        await refreshPendingCount();
+      const count = await getPendingSyncCount(slug);
+      if (count === 0) {
+        setPendingCount(0);
         return;
       }
 
       syncInFlightRef.current = true;
       setSyncing(true);
       try {
-        const res = await fetch(`/api/t/${slug}/pos/sync`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            orders: dueOrders.map((o) => ({
-              client_order_id: o.client_order_id,
-              order_type: o.order_type,
-              table_no: o.table_no,
-              customer_id: o.customer_id,
-              discount: o.discount,
-              payment_type: o.payment_type,
-              amount_paid: o.amount_paid,
-              notes: o.notes,
-              offline_created_at: o.offline_created_at,
-              items: o.items.map((i) => ({
-                product_id: i.product_id,
-                quantity: i.quantity,
-              })),
-            })),
-          }),
-        });
-
-        if (!res.ok) {
-          for (const o of dueOrders) {
-            await markOrderRetryFailed(o.client_order_id, `HTTP ${res.status}`);
-          }
-          if (!silent) toast.error("Could not sync offline orders — will retry");
-          return;
-        }
-
-        const data = await res.json();
-        let syncedCount = 0;
-        for (const r of data.results || []) {
-          if (r.status === "synced" || r.status === "duplicate") {
-            await removePendingOrder(r.client_order_id);
-            syncedCount += 1;
-          } else if (r.status === "failed") {
-            await markOrderRetryFailed(
-              r.client_order_id,
-              r.error || "Sync failed"
-            );
-          }
-        }
+        const { syncedCount, failedCount } = await syncAllPending(slug, !silent);
         await refreshPendingCount();
         if (syncedCount > 0) {
           toast.success(
             `Synced ${syncedCount} offline ${
-              syncedCount === 1 ? "order" : "orders"
+              syncedCount === 1 ? "item" : "items"
             } to server`
           );
+        } else if (failedCount > 0 && !silent) {
+          toast.error("Some items could not sync yet — will retry automatically");
         }
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : "Network error";
-        for (const o of dueOrders) {
-          await markOrderRetryFailed(o.client_order_id, msg);
-        }
+      } catch {
         if (!silent) toast.error("Sync failed — will retry automatically");
       } finally {
         syncInFlightRef.current = false;
@@ -441,7 +406,7 @@ export default function TenantPosPage() {
     if (cart.length === 0) return;
     setSelectedCustomerId(null);
     setCustomerSearch("");
-    setCreditPaidNowInput("0");
+    setCreditPaidNowInput(String(totalAmount));
     setShowNewCustomer(false);
     setPaymentModal("credit");
   }
@@ -449,10 +414,12 @@ export default function TenantPosPage() {
   async function saveOrderOffline(
     clientOrderId: string,
     pType: "cash" | "credit",
-    paidAmount: number
+    paidAmount: number,
+    shouldPrint: boolean
   ) {
     const selectedCust = customers.find((c) => c.id === selectedCustomerId);
     const offlineOrderNum = `OFF-${Date.now().toString().slice(-6)}`;
+    const nowIso = new Date().toISOString();
     const payload: OfflineOrderPayload = {
       client_order_id: clientOrderId,
       tenant_slug: slug,
@@ -466,7 +433,7 @@ export default function TenantPosPage() {
       payment_type: pType,
       amount_paid: paidAmount,
       notes: notes.trim() || null,
-      offline_created_at: new Date().toISOString(),
+      offline_created_at: nowIso,
       items: cart.map((c) => ({
         product_id: c.product.id,
         product_name: c.product.name,
@@ -497,10 +464,40 @@ export default function TenantPosPage() {
     setPaymentModal(null);
     clearCart();
     toast.info(`Saved offline (${offlineOrderNum}) — will auto-sync`);
-    router.push(`/${slug}/receipt/offline-${clientOrderId}`);
+
+    if (shouldPrint) {
+      setOfflineReceiptModal({
+        order: {
+          id: clientOrderId,
+          order_number: offlineOrderNum,
+          cashier_name: payload.cashier_name,
+          customer_name: payload.customer_name,
+          order_type: payload.order_type,
+          table_no: payload.table_no,
+          subtotal: payload.subtotal,
+          discount: payload.discount,
+          tax_amount: payload.tax_amount,
+          total: payload.total,
+          payment_type: payload.payment_type,
+          amount_paid: payload.amount_paid,
+          status: "completed",
+          notes: payload.notes,
+          created_at: nowIso,
+          is_offline: true,
+        },
+        items: payload.items.map((it, idx) => ({
+          id: idx + 1,
+          product_name: it.product_name,
+          unit_price: it.unit_price,
+          quantity: it.quantity,
+          line_total: it.line_total,
+        })),
+      });
+      setTimeout(() => window.print(), 250);
+    }
   }
 
-  async function submitOrder(pType: "cash" | "credit") {
+  async function submitOrder(pType: "cash" | "credit", shouldPrint: boolean) {
     if (cart.length === 0) return;
     if (pType === "credit" && !selectedCustomerId) {
       toast.error("Please select a customer for credit order");
@@ -524,28 +521,32 @@ export default function TenantPosPage() {
 
     try {
       if (!navigator.onLine) {
-        await saveOrderOffline(clientOrderId, pType, paidAmount);
+        await saveOrderOffline(clientOrderId, pType, paidAmount, shouldPrint);
         return;
       }
 
-      const res = await fetch(`/api/t/${slug}/orders`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          client_order_id: clientOrderId,
-          order_type: orderType,
-          table_no: orderType === "dine_in" ? tableNo.trim() || null : null,
-          customer_id: pType === "credit" ? selectedCustomerId : null,
-          discount: fromCents(discountCents),
-          payment_type: pType,
-          amount_paid: paidAmount,
-          notes: notes.trim() || null,
-          items: cart.map((c) => ({
-            product_id: c.product.id,
-            quantity: c.quantity,
-          })),
-        }),
-      });
+      const res = await fetchWithTimeout(
+        `/api/t/${slug}/orders`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            client_order_id: clientOrderId,
+            order_type: orderType,
+            table_no: orderType === "dine_in" ? tableNo.trim() || null : null,
+            customer_id: pType === "credit" ? selectedCustomerId : null,
+            discount: fromCents(discountCents),
+            payment_type: pType,
+            amount_paid: paidAmount,
+            notes: notes.trim() || null,
+            items: cart.map((c) => ({
+              product_id: c.product.id,
+              quantity: c.quantity,
+            })),
+          }),
+        },
+        8000
+      );
 
       const data = await res.json();
       if (!res.ok) {
@@ -556,9 +557,11 @@ export default function TenantPosPage() {
       setPaymentModal(null);
       clearCart();
       toast.success(`Order ${data.orderNumber} completed`);
-      router.push(`/${slug}/receipt/${data.orderId}`);
+      if (shouldPrint) {
+        router.push(`/${slug}/receipt/${data.orderId}`);
+      }
     } catch {
-      await saveOrderOffline(clientOrderId, pType, paidAmount);
+      await saveOrderOffline(clientOrderId, pType, paidAmount, shouldPrint);
     } finally {
       setSubmitting(false);
     }
@@ -568,15 +571,21 @@ export default function TenantPosPage() {
     e.preventDefault();
     if (!newCustName.trim()) return;
     setCreatingCustomer(true);
+    const custPayload = {
+      name: newCustName.trim(),
+      phone: newCustPhone.trim(),
+    };
     try {
-      const res = await fetch(`/api/t/${slug}/customers`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: newCustName.trim(),
-          phone: newCustPhone.trim(),
-        }),
-      });
+      if (!navigator.onLine) throw new Error("offline");
+      const res = await fetchWithTimeout(
+        `/api/t/${slug}/customers`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(custPayload),
+        },
+        7000
+      );
       const data = await res.json();
       if (!res.ok) {
         toast.error(data.error || "Failed to add customer");
@@ -584,8 +593,9 @@ export default function TenantPosPage() {
       }
       const created: Customer = {
         id: data.id,
-        name: newCustName.trim(),
-        phone: newCustPhone.trim(),
+        name: custPayload.name,
+        phone: custPayload.phone,
+        balance: 0,
       };
       setCustomers((prev) => [...prev, created]);
       setSelectedCustomerId(created.id);
@@ -594,7 +604,35 @@ export default function TenantPosPage() {
       setNewCustPhone("");
       toast.success("Customer added");
     } catch {
-      toast.error("Cannot add new customer while offline");
+      const tempId = -Date.now();
+      const db = getOfflineDb();
+      await db.customers.put({
+        id: tempId,
+        tenant_slug: slug,
+        name: custPayload.name,
+        phone: custPayload.phone,
+        balance: 0,
+      });
+      await enqueueSyncMutation({
+        tenant_slug: slug,
+        entity: "customer",
+        action: "create",
+        local_id: tempId,
+        payload: custPayload,
+      });
+      await refreshPendingCount();
+      const created: Customer = {
+        id: tempId,
+        name: custPayload.name,
+        phone: custPayload.phone,
+        balance: 0,
+      };
+      setCustomers((prev) => [...prev, created]);
+      setSelectedCustomerId(tempId);
+      setShowNewCustomer(false);
+      setNewCustName("");
+      setNewCustPhone("");
+      toast.info("Customer saved offline — will sync when online");
     } finally {
       setCreatingCustomer(false);
     }
@@ -602,15 +640,36 @@ export default function TenantPosPage() {
 
   async function openExpensesModal() {
     setExpensesModalOpen(true);
+    const todayStr = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Karachi",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
     try {
-      const res = await fetch(`/api/t/${slug}/expenses?type=daily`);
+      if (!navigator.onLine) throw new Error("offline");
+      const res = await fetchWithTimeout(
+        `/api/t/${slug}/expenses?type=daily`,
+        undefined,
+        6000
+      );
       if (res.ok) {
         const data = await res.json();
         setTodayExpenses(data.expenses || []);
         setTodayExpenseTotal(Number(data.summary?.todayTotal || 0));
+        return;
       }
     } catch {
-      // ignore if offline
+      const db = getOfflineDb();
+      const local = await db.expenses
+        .where("tenant_slug")
+        .equals(slug)
+        .filter((ex) => ex.expense_date === todayStr)
+        .toArray();
+      setTodayExpenses(local);
+      setTodayExpenseTotal(
+        local.reduce((s, x) => s + Number(x.amount || 0), 0)
+      );
     }
   }
 
@@ -622,24 +681,30 @@ export default function TenantPosPage() {
       return;
     }
     setSavingExp(true);
+    const todayStr = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Karachi",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+    const expPayload = {
+      title: expTitle.trim(),
+      category: expCategory,
+      amount: numAmt,
+      expenseDate: todayStr,
+      note: expNote.trim() || null,
+    };
     try {
-      const todayStr = new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Asia/Karachi",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }).format(new Date());
-      const res = await fetch(`/api/t/${slug}/expenses`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: expTitle.trim(),
-          category: expCategory,
-          amount: numAmt,
-          expenseDate: todayStr,
-          note: expNote.trim() || null,
-        }),
-      });
+      if (!navigator.onLine) throw new Error("offline");
+      const res = await fetchWithTimeout(
+        `/api/t/${slug}/expenses`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(expPayload),
+        },
+        7000
+      );
       const data = await res.json();
       if (!res.ok) {
         toast.error(data.error || "Failed to log expense");
@@ -651,7 +716,39 @@ export default function TenantPosPage() {
       setExpNote("");
       await openExpensesModal();
     } catch {
-      toast.error("Cannot log expense while offline");
+      const tempId = -Date.now();
+      const db = getOfflineDb();
+      await db.expenses.put({
+        id: tempId,
+        tenant_slug: slug,
+        title: expPayload.title,
+        category: expPayload.category,
+        amount: expPayload.amount,
+        expense_date: todayStr,
+        note: expPayload.note,
+      });
+      await enqueueSyncMutation({
+        tenant_slug: slug,
+        entity: "expense",
+        action: "create",
+        local_id: tempId,
+        payload: expPayload,
+      });
+      await refreshPendingCount();
+      setTodayExpenses((prev) => [
+        {
+          id: tempId,
+          title: expPayload.title,
+          category: expPayload.category,
+          amount: expPayload.amount,
+        },
+        ...prev,
+      ]);
+      setTodayExpenseTotal((prev) => prev + expPayload.amount);
+      setExpTitle("");
+      setExpAmount("");
+      setExpNote("");
+      toast.info("Expense saved offline — will sync when online");
     } finally {
       setSavingExp(false);
     }
@@ -671,7 +768,8 @@ export default function TenantPosPage() {
   }
 
   return (
-    <div className="h-screen flex flex-col bg-stone-100 overflow-hidden">
+    <>
+    <div className="no-print h-screen flex flex-col bg-stone-100 overflow-hidden">
       {/* Top Bar */}
       <header className="shrink-0 bg-white border-b border-stone-200 px-3 sm:px-5 min-h-14 py-1.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3 min-w-0">
@@ -824,7 +922,7 @@ export default function TenantPosPage() {
               )}
             </div>
 
-            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1">
               <button
                 type="button"
                 onClick={() => setSelectedCategoryId("all")}
@@ -1148,7 +1246,7 @@ export default function TenantPosPage() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              submitOrder("cash");
+              submitOrder("cash", true);
             }}
             className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl space-y-5"
           >
@@ -1208,16 +1306,33 @@ export default function TenantPosPage() {
               </span>
             </div>
 
-            <button
-              type="submit"
-              disabled={submitting || cashReceivedCents < totalCents}
-              className="w-full rounded-2xl bg-emerald-600 py-3.5 text-base font-bold text-white hover:bg-emerald-700 disabled:opacity-50 flex items-center justify-center gap-2"
-            >
-              {submitting && <Loader2 className="h-5 w-5 animate-spin" />}
-              {isOnline
-                ? "Confirm & Print Receipt"
-                : "Save Offline & Print Receipt"}
-            </button>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => submitOrder("cash", false)}
+                disabled={submitting || cashReceivedCents < totalCents}
+                className="rounded-2xl border border-emerald-600 bg-white py-3.5 text-sm font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50 flex items-center justify-center gap-1.5"
+              >
+                {submitting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Check className="h-4 w-4" />
+                )}
+                Confirm
+              </button>
+              <button
+                type="submit"
+                disabled={submitting || cashReceivedCents < totalCents}
+                className="rounded-2xl bg-emerald-600 py-3.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50 flex items-center justify-center gap-1.5"
+              >
+                {submitting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Printer className="h-4 w-4" />
+                )}
+                Confirm &amp; Print
+              </button>
+            </div>
           </form>
         </div>
       )}
@@ -1314,17 +1429,34 @@ export default function TenantPosPage() {
                   />
                 </div>
 
-                <button
-                  type="button"
-                  disabled={submitting || !selectedCustomerId}
-                  onClick={() => submitOrder("credit")}
-                  className="w-full rounded-2xl bg-orange-600 py-3.5 text-base font-bold text-white hover:bg-orange-700 disabled:opacity-50 flex items-center justify-center gap-2"
-                >
-                  {submitting && <Loader2 className="h-5 w-5 animate-spin" />}
-                  {isOnline
-                    ? "Confirm Credit Order"
-                    : "Save Offline Credit Order"}
-                </button>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={submitting || !selectedCustomerId}
+                    onClick={() => submitOrder("credit", false)}
+                    className="rounded-2xl border border-orange-600 bg-white py-3.5 text-sm font-bold text-orange-700 hover:bg-orange-50 disabled:opacity-50 flex items-center justify-center gap-1.5"
+                  >
+                    {submitting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Check className="h-4 w-4" />
+                    )}
+                    Confirm
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting || !selectedCustomerId}
+                    onClick={() => submitOrder("credit", true)}
+                    className="rounded-2xl bg-orange-600 py-3.5 text-sm font-bold text-white hover:bg-orange-700 disabled:opacity-50 flex items-center justify-center gap-1.5"
+                  >
+                    {submitting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Printer className="h-4 w-4" />
+                    )}
+                    Confirm &amp; Print
+                  </button>
+                </div>
               </>
             ) : (
               <form onSubmit={handleCreateCustomer} className="space-y-3">
@@ -1587,5 +1719,38 @@ export default function TenantPosPage() {
         </div>
       )}
     </div>
+
+    {/* In-page Offline Receipt Print Modal */}
+    {offlineReceiptModal && settings && (
+      <div className="fixed inset-0 z-[60] bg-stone-100 overflow-y-auto py-6 px-4">
+        <div className="no-print max-w-md mx-auto mb-4 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setOfflineReceiptModal(null)}
+            className="rounded-xl bg-white border border-stone-200 px-4 py-2 text-sm font-semibold text-stone-700 hover:bg-stone-50"
+          >
+            ← Back to POS
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-orange-600 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-700"
+          >
+            <Printer className="h-4 w-4" />
+            Print Receipt
+          </button>
+        </div>
+        <ReceiptView
+          order={offlineReceiptModal.order}
+          items={offlineReceiptModal.items}
+          customerBalance={null}
+          settings={settings}
+          formattedDate={new Date(
+            offlineReceiptModal.order.created_at
+          ).toLocaleString()}
+        />
+      </div>
+    )}
+    </>
   );
 }

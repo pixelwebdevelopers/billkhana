@@ -15,6 +15,8 @@ import {
 import { formatMoney } from "@/lib/money";
 import { useToast } from "@/components/ToastProvider";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { getOfflineDb, enqueueSyncMutation } from "@/lib/offline-db";
+import { fetchWithTimeout } from "@/lib/offline-sync";
 
 interface ExpenseRow {
   id: number;
@@ -77,6 +79,7 @@ export default function TenantAdminExpensesPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
+      if (!navigator.onLine) throw new Error("offline");
       const params = new URLSearchParams();
       params.set("type", type);
       if (type === "daily") params.set("date", date);
@@ -84,20 +87,69 @@ export default function TenantAdminExpensesPage() {
       if (q.trim()) params.set("q", q.trim());
 
       const [eRes, sRes] = await Promise.all([
-        fetch(`/api/t/${slug}/expenses?${params.toString()}`),
-        fetch(`/api/t/${slug}/settings`),
+        fetchWithTimeout(
+          `/api/t/${slug}/expenses?${params.toString()}`,
+          undefined,
+          6000
+        ),
+        fetchWithTimeout(`/api/t/${slug}/settings`, undefined, 6000),
       ]);
+      if (!eRes.ok) throw new Error("fetch failed");
       const eData = await eRes.json();
-      const sData = await sRes.json();
-      setExpenses(eData.expenses || []);
+      const sData = sRes.ok ? await sRes.json() : {};
+      const list: ExpenseRow[] = eData.expenses || [];
+      setExpenses(list);
       if (eData.summary) setSummary(eData.summary);
       if (sData.settings?.currency_symbol) setSym(sData.settings.currency_symbol);
+
+      if (!q.trim()) {
+        const db = getOfflineDb();
+        await db.expenses.bulkPut(
+          list.map((ex) => ({ ...ex, tenant_slug: slug }))
+        );
+      }
     } catch {
-      toast.error("Failed to load expenses");
+      const db = getOfflineDb();
+      const allLocal = await db.expenses
+        .where("tenant_slug")
+        .equals(slug)
+        .toArray();
+      const searchLower = q.trim().toLowerCase();
+      const filtered = allLocal
+        .filter((ex) =>
+          type === "daily"
+            ? ex.expense_date === date
+            : ex.expense_date.startsWith(month)
+        )
+        .filter(
+          (ex) =>
+            !searchLower ||
+            ex.title.toLowerCase().includes(searchLower) ||
+            ex.category.toLowerCase().includes(searchLower)
+        )
+        .sort((a, b) => b.id - a.id);
+
+      setExpenses(
+        filtered.map((ex) => ({
+          ...ex,
+          created_by_name: ex.created_by_name ?? "Offline",
+        }))
+      );
+      const todayTotal = allLocal
+        .filter((ex) => ex.expense_date === todayLocal)
+        .reduce((s, ex) => s + Number(ex.amount || 0), 0);
+      const monthTotal = allLocal
+        .filter((ex) => ex.expense_date.startsWith(todayLocal.slice(0, 7)))
+        .reduce((s, ex) => s + Number(ex.amount || 0), 0);
+      const periodTotal = filtered.reduce(
+        (s, ex) => s + Number(ex.amount || 0),
+        0
+      );
+      setSummary({ todayTotal, monthTotal, periodTotal });
     } finally {
       setLoading(false);
     }
-  }, [slug, type, date, month, q, toast]);
+  }, [slug, type, date, month, q, todayLocal]);
 
   useEffect(() => {
     load();
@@ -111,18 +163,24 @@ export default function TenantAdminExpensesPage() {
       return;
     }
     setSaving(true);
+    const payload = {
+      title: title.trim(),
+      category: category.trim() || "General",
+      amount: numAmt,
+      expenseDate,
+      note: note.trim() || null,
+    };
     try {
-      const res = await fetch(`/api/t/${slug}/expenses`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: title.trim(),
-          category: category.trim() || "General",
-          amount: numAmt,
-          expenseDate,
-          note: note.trim() || null,
-        }),
-      });
+      if (!navigator.onLine) throw new Error("offline");
+      const res = await fetchWithTimeout(
+        `/api/t/${slug}/expenses`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        },
+        6000
+      );
       const data = await res.json();
       if (!res.ok) {
         toast.error(data.error || "Failed to log expense");
@@ -134,6 +192,31 @@ export default function TenantAdminExpensesPage() {
       setAmount("");
       setNote("");
       load();
+    } catch {
+      const tempId = -Date.now();
+      const db = getOfflineDb();
+      await db.expenses.put({
+        id: tempId,
+        tenant_slug: slug,
+        title: payload.title,
+        category: payload.category,
+        amount: payload.amount,
+        expense_date: payload.expenseDate,
+        note: payload.note,
+      });
+      await enqueueSyncMutation({
+        tenant_slug: slug,
+        entity: "expense",
+        action: "create",
+        local_id: tempId,
+        payload,
+      });
+      setAddOpen(false);
+      setTitle("");
+      setAmount("");
+      setNote("");
+      await load();
+      toast.info("Expense saved offline — will sync when online");
     } finally {
       setSaving(false);
     }
@@ -143,9 +226,12 @@ export default function TenantAdminExpensesPage() {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      const res = await fetch(`/api/t/${slug}/expenses/${deleteTarget.id}`, {
-        method: "DELETE",
-      });
+      if (!navigator.onLine || deleteTarget.id < 0) throw new Error("offline");
+      const res = await fetchWithTimeout(
+        `/api/t/${slug}/expenses/${deleteTarget.id}`,
+        { method: "DELETE" },
+        6000
+      );
       if (!res.ok) {
         toast.error("Failed to delete expense");
         return;
@@ -153,6 +239,21 @@ export default function TenantAdminExpensesPage() {
       toast.success("Expense deleted");
       setDeleteTarget(null);
       load();
+    } catch {
+      const db = getOfflineDb();
+      await db.expenses.delete([slug, deleteTarget.id]);
+      if (deleteTarget.id > 0) {
+        await enqueueSyncMutation({
+          tenant_slug: slug,
+          entity: "expense",
+          action: "delete",
+          local_id: deleteTarget.id,
+          payload: {},
+        });
+      }
+      setDeleteTarget(null);
+      await load();
+      toast.info("Expense removed locally");
     } finally {
       setDeleting(false);
     }
