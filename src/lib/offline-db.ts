@@ -175,11 +175,24 @@ export async function hashCredential(
   password: string
 ): Promise<string> {
   const text = `${tenantSlug.toLowerCase()}:${username}:${password}`;
-  const data = new TextEncoder().encode(text);
-  const digest = await crypto.subtle.digest("SHA-256", data);
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
+  if (typeof window !== "undefined" && window.crypto?.subtle) {
+    const data = new TextEncoder().encode(text);
+    const digest = await crypto.subtle.digest("SHA-256", data);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+  // Pure-JS FNV-1a fallback for non-HTTPS LAN environments
+  let h1 = 0x811c9dc5;
+  let h2 = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= c + i;
+    h2 = Math.imul(h2, 0x01000193);
+  }
+  return (h1 >>> 0).toString(16).padStart(8, "0") + (h2 >>> 0).toString(16).padStart(8, "0");
 }
 
 export async function saveOfflineUserCredential(
@@ -188,7 +201,7 @@ export async function saveOfflineUserCredential(
   password: string,
   user: { userId: number; fullName: string; role: "admin" | "cashier" }
 ): Promise<void> {
-  if (typeof window === "undefined" || !window.crypto?.subtle) return;
+  if (typeof window === "undefined") return;
   try {
     const password_hash = await hashCredential(tenantSlug, username, password);
     const db = getOfflineDb();
@@ -206,12 +219,26 @@ export async function saveOfflineUserCredential(
   }
 }
 
+export async function hasOfflineUsers(tenantSlug: string): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  try {
+    const db = getOfflineDb();
+    const cnt = await db.offline_users
+      .where("tenant_slug")
+      .equals(tenantSlug)
+      .count();
+    return cnt > 0;
+  } catch {
+    return false;
+  }
+}
+
 export async function verifyOfflineUserCredential(
   tenantSlug: string,
   username: string,
   password: string
 ): Promise<LocalOfflineUser | null> {
-  if (typeof window === "undefined" || !window.crypto?.subtle) return null;
+  if (typeof window === "undefined") return null;
   try {
     const db = getOfflineDb();
     const rec = await db.offline_users.get([tenantSlug, username]);

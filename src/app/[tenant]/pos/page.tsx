@@ -216,8 +216,21 @@ export default function TenantPosPage() {
     let mounted = true;
     async function init() {
       try {
-        const res = await fetch(`/api/t/${slug}/pos/init`);
+        if (!navigator.onLine) {
+          throw new Error("offline");
+        }
+        const res = await fetchWithTimeout(
+          `/api/t/${slug}/pos/init`,
+          undefined,
+          7000
+        );
         if (res.status === 401) {
+          const hasOfflineSession =
+            typeof window !== "undefined" &&
+            Boolean(localStorage.getItem(`bk_offline_auth_${slug}`));
+          if (hasOfflineSession && !navigator.onLine) {
+            throw new Error("offline");
+          }
           window.location.assign(`/${slug}/login`);
           return;
         }

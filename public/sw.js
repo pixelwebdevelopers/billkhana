@@ -1,4 +1,4 @@
-const CACHE_NAME = "billkhana-pos-v6";
+const CACHE_NAME = "billkhana-pos-v7";
 const STATIC_ASSETS = [
   "/",
   "/manifest.webmanifest",
@@ -75,6 +75,8 @@ self.addEventListener("fetch", (event) => {
     url.pathname.startsWith("/_next/static/") ||
     request.mode === "navigate" ||
     isRsc ||
+    url.pathname.endsWith("/pos") ||
+    url.pathname.endsWith("/login") ||
     url.pathname.startsWith("/api/t/")
   ) {
     event.respondWith(
@@ -87,15 +89,19 @@ self.addEventListener("fetch", (event) => {
           return res;
         })
         .catch(async () => {
-          const cached = await caches.match(request);
+          const cached = await caches.match(request, { ignoreSearch: true });
           if (cached) return cached;
 
           if (request.mode === "navigate") {
             const parts = url.pathname.split("/").filter(Boolean);
             if (parts.length >= 1) {
-              const posShell = await caches.match(`/${parts[0]}/pos`);
+              const posShell = await caches.match(`/${parts[0]}/pos`, {
+                ignoreSearch: true,
+              });
               if (posShell) return posShell;
-              const loginShell = await caches.match(`/${parts[0]}/login`);
+              const loginShell = await caches.match(`/${parts[0]}/login`, {
+                ignoreSearch: true,
+              });
               if (loginShell) return loginShell;
             }
           }

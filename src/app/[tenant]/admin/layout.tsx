@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useParams, usePathname } from "next/navigation";
 import Link from "next/link";
 import { syncAllPending } from "@/lib/offline-sync";
+import { savePosCache } from "@/lib/offline-db";
 import {
   LayoutDashboard,
   Package,
@@ -38,6 +39,14 @@ export default function TenantAdminLayout({
     window.addEventListener("online", onOnline);
     if (navigator.onLine) {
       syncAllPending(slug, true).catch(() => {});
+      // Silently keep POS menu & offline cache fresh for this business
+      fetch(`/${slug}/pos`).catch(() => {});
+      fetch(`/api/t/${slug}/pos/init`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.products) return savePosCache(slug, data);
+        })
+        .catch(() => {});
     }
     return () => window.removeEventListener("online", onOnline);
   }, [slug]);

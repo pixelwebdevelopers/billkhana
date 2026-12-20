@@ -8,7 +8,9 @@ import { useToast } from "@/components/ToastProvider";
 import { InstallPwaButton } from "@/components/InstallPwaButton";
 import {
   getPosCache,
+  savePosCache,
   saveOfflineUserCredential,
+  hasOfflineUsers,
   verifyOfflineUserCredential,
 } from "@/lib/offline-db";
 import { fetchWithTimeout } from "@/lib/offline-sync";
@@ -32,6 +34,7 @@ export default function TenantLoginPage() {
   const [loading, setLoading] = useState(false);
   const [hasOfflinePos, setHasOfflinePos] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
 
   useEffect(() => {
     setIsOffline(typeof navigator !== "undefined" && !navigator.onLine);
@@ -72,8 +75,13 @@ export default function TenantLoginPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setErrorMessage("");
     setLoading(true);
     try {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        throw new Error("offline");
+      }
+
       const res = await fetchWithTimeout(
         `/api/t/${slug}/auth/login`,
         {
@@ -85,7 +93,9 @@ export default function TenantLoginPage() {
       );
       const data = await res.json();
       if (!res.ok) {
-        toast.error(data.error || "Invalid credentials");
+        const msg = data.error || "Invalid username or password";
+        setErrorMessage(msg);
+        toast.error(msg);
         return;
       }
 
@@ -99,8 +109,19 @@ export default function TenantLoginPage() {
         localStorage.removeItem(`bk_offline_auth_${slug}`);
       }
 
-      // Pre-warm POS route in Service Worker cache for offline use
-      fetch(`/${slug}/pos`).catch(() => {});
+      // Pre-warm POS page & Dexie menu cache so offline login works immediately even for admins
+      await Promise.race([
+        Promise.all([
+          fetch(`/${slug}/pos`).catch(() => {}),
+          fetch(`/api/t/${slug}/pos/init`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((initData) => {
+              if (initData?.products) return savePosCache(slug, initData);
+            })
+            .catch(() => {}),
+        ]),
+        new Promise((resolve) => setTimeout(resolve, 2500)),
+      ]);
 
       toast.success(`Signed in as ${data.user.fullName}`);
       const target =
@@ -108,29 +129,49 @@ export default function TenantLoginPage() {
       window.location.assign(target);
     } catch {
       // Offline / poor network fallback: verify against local Dexie credentials
+      const hasUsers = await hasOfflineUsers(slug);
+      if (!hasUsers) {
+        const msg =
+          "You are offline. Please connect to the internet and sign in once on this device to enable offline access.";
+        setErrorMessage(msg);
+        toast.error(msg);
+        return;
+      }
+
       const offlineUser = await verifyOfflineUserCredential(
         slug,
         username.trim(),
         password
       );
-      if (offlineUser) {
-        localStorage.setItem(
-          `bk_offline_auth_${slug}`,
-          JSON.stringify({
-            userId: offlineUser.userId,
-            username: offlineUser.username,
-            fullName: offlineUser.fullName,
-            role: offlineUser.role,
-            ts: Date.now(),
-          })
-        );
-        toast.info(`Signed in offline as ${offlineUser.fullName}`);
-        window.location.assign(`/${slug}/pos`);
-      } else {
-        toast.error(
-          "You are offline. Sign in online at least once on this device to enable offline login."
-        );
+      if (!offlineUser) {
+        const msg =
+          "Invalid username or password for offline login on this device.";
+        setErrorMessage(msg);
+        toast.error(msg);
+        return;
       }
+
+      const cachedPos = await getPosCache(slug);
+      if (!cachedPos) {
+        const msg =
+          "Offline login verified, but POS menu data is not cached yet. Connect to the internet once to sync your menu.";
+        setErrorMessage(msg);
+        toast.error(msg);
+        return;
+      }
+
+      localStorage.setItem(
+        `bk_offline_auth_${slug}`,
+        JSON.stringify({
+          userId: offlineUser.userId,
+          username: offlineUser.username,
+          fullName: offlineUser.fullName,
+          role: offlineUser.role,
+          ts: Date.now(),
+        })
+      );
+      toast.info(`Signed in offline as ${offlineUser.fullName}`);
+      window.location.assign(`/${slug}/pos`);
     } finally {
       setLoading(false);
     }
@@ -171,6 +212,11 @@ export default function TenantLoginPage() {
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
+            {errorMessage && (
+              <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-medium text-red-700">
+                {errorMessage}
+              </div>
+            )}
             <div>
               <label className="block text-sm font-medium text-stone-700 mb-1">
                 Username
