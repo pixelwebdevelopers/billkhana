@@ -41,6 +41,8 @@ export async function prewarmRoutesForOffline(
     `/${slug}/orders`,
     `/${slug}/admin`,
     `/${slug}/admin/products`,
+    `/${slug}/admin/orders`,
+    `/${slug}/admin/reports`,
     `/${slug}/admin/customers`,
     `/${slug}/admin/expenses`,
   ];

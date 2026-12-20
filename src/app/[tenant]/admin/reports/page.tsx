@@ -1,25 +1,17 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import { useParams } from "next/navigation";
 import { Download, Loader2 } from "lucide-react";
 import { formatMoney } from "@/lib/money";
-
-interface ReportSummary {
-  total_orders: number;
-  total_revenue: number;
-  total_discount: number;
-  total_tax: number;
-  cash_revenue: number;
-  credit_revenue: number;
-  cancelled_orders: number;
-}
-
-interface ItemRow {
-  product_name: string;
-  quantity: number;
-  revenue: number;
-}
+import { fetchWithTimeout, safeJson } from "@/lib/offline-sync";
+import {
+  mergeOfflineReports,
+  saveReportSnapshot,
+  type ReportData,
+  type ReportItemRow as ItemRow,
+  type ReportSummaryData as ReportSummary,
+} from "@/lib/offline-analytics";
 
 export default function TenantAdminReportsPage() {
   const { tenant: slug } = useParams<{ tenant: string }>();
@@ -36,17 +28,45 @@ export default function TenantAdminReportsPage() {
   const [sym, setSym] = useState("Rs.");
   const [loading, setLoading] = useState(true);
 
+  const loadReport = useCallback(async () => {
+    try {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        throw new Error("offline");
+      }
+      const res = await fetchWithTimeout(
+        `/api/t/${slug}/reports?mode=${mode}&value=${encodeURIComponent(value)}`,
+        undefined,
+        7000
+      );
+      if (!res.ok) throw new Error("offline");
+      const d = await safeJson<ReportData>(res);
+      if (!d?.summary) throw new Error("offline");
+      await saveReportSnapshot(slug, mode, value, d);
+      const merged = await mergeOfflineReports(slug, mode, value, d);
+      setSummary(merged.summary);
+      setItems(merged.items);
+      if (merged.currencySymbol) setSym(merged.currencySymbol);
+    } catch {
+      const merged = await mergeOfflineReports(slug, mode, value, null);
+      setSummary(merged.summary);
+      setItems(merged.items);
+      if (merged.currencySymbol) setSym(merged.currencySymbol);
+    } finally {
+      setLoading(false);
+    }
+  }, [slug, mode, value]);
+
   useEffect(() => {
     setLoading(true);
-    fetch(`/api/t/${slug}/reports?mode=${mode}&value=${encodeURIComponent(value)}`)
-      .then((r) => r.json())
-      .then((d) => {
-        setSummary(d.summary || null);
-        setItems(d.items || []);
-        if (d.currencySymbol) setSym(d.currencySymbol);
-      })
-      .finally(() => setLoading(false));
-  }, [slug, mode, value]);
+    loadReport();
+    const onSynced = () => loadReport();
+    window.addEventListener("billkhana:synced", onSynced);
+    window.addEventListener("online", onSynced);
+    return () => {
+      window.removeEventListener("billkhana:synced", onSynced);
+      window.removeEventListener("online", onSynced);
+    };
+  }, [loadReport]);
 
   function exportCsv() {
     const rows = [

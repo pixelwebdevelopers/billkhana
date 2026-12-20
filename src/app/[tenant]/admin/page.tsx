@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import { useParams } from "next/navigation";
 import {
   ResponsiveContainer,
@@ -26,38 +26,15 @@ import {
   AlertCircle,
   Loader2,
   Wallet,
+  WifiOff,
 } from "lucide-react";
 import { formatMoney } from "@/lib/money";
-
-interface DashboardData {
-  cards: {
-    todaySales: number;
-    todayOrders: number;
-    cashCollectedToday: number;
-    creditGivenToday: number;
-    monthSales: number;
-    totalOutstandingCredit: number;
-    todayExpenses?: number;
-    monthExpenses?: number;
-  };
-  charts: {
-    dailySeries: Array<{
-      date: string;
-      label: string;
-      sales: number;
-      cash: number;
-      credit: number;
-      orders: number;
-    }>;
-    topProducts: Array<{
-      name: string;
-      quantity: number;
-      revenue: number;
-    }>;
-    paymentSplit: Array<{ name: string; value: number }>;
-  };
-  currencySymbol: string;
-}
+import { fetchWithTimeout, safeJson } from "@/lib/offline-sync";
+import {
+  mergeOfflineDashboard,
+  saveDashboardSnapshot,
+  type DashboardData,
+} from "@/lib/offline-analytics";
 
 const PIE_COLORS = ["#059669", "#ea580c"];
 
@@ -67,38 +44,70 @@ export default function TenantAdminDashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [isOfflineMode, setIsOfflineMode] = useState(false);
+  const [pendingLocalCount, setPendingLocalCount] = useState(0);
+
+  const loadDashboard = useCallback(async () => {
+    setError("");
+    try {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        throw new Error("offline");
+      }
+      const res = await fetchWithTimeout(
+        `/api/t/${slug}/dashboard?days=${days}`,
+        undefined,
+        7000
+      );
+      if (res.status === 401) {
+        let hasLocalSession = false;
+        try {
+          hasLocalSession = Boolean(
+            localStorage.getItem(`bk_active_session_${slug}`) ||
+              localStorage.getItem(`bk_offline_auth_${slug}`)
+          );
+        } catch {
+          // ignore
+        }
+        if (hasLocalSession && !navigator.onLine) {
+          throw new Error("offline");
+        }
+        window.location.assign(`/${slug}/login`);
+        return;
+      }
+      const json = await safeJson<DashboardData & { error?: string }>(res);
+      if (!res.ok || !json?.cards) {
+        throw new Error(json?.error || "offline");
+      }
+      await saveDashboardSnapshot(slug, days, json);
+      const merged = await mergeOfflineDashboard(slug, days, json);
+      setData(merged.data);
+      setPendingLocalCount(
+        merged.pendingOrdersCount + merged.pendingExpensesCount
+      );
+      setIsOfflineMode(false);
+    } catch {
+      const merged = await mergeOfflineDashboard(slug, days, null);
+      setData(merged.data);
+      setPendingLocalCount(
+        merged.pendingOrdersCount + merged.pendingExpensesCount
+      );
+      setIsOfflineMode(true);
+    } finally {
+      setLoading(false);
+    }
+  }, [slug, days]);
 
   useEffect(() => {
-    let active = true;
-    async function load() {
-      setLoading(true);
-      setError("");
-      try {
-        const res = await fetch(`/api/t/${slug}/dashboard?days=${days}`);
-        if (res.status === 401) {
-          window.location.assign(`/${slug}/login`);
-          return;
-        }
-        const text = await res.text();
-        const json = text ? JSON.parse(text) : null;
-        if (!active) return;
-        if (!res.ok || !json?.cards) {
-          setError(json?.error || "Failed to load dashboard");
-          setData(null);
-          return;
-        }
-        setData(json);
-      } catch {
-        if (active) setError("Network error loading dashboard");
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
-    load();
+    setLoading(true);
+    loadDashboard();
+    const onSynced = () => loadDashboard();
+    window.addEventListener("billkhana:synced", onSynced);
+    window.addEventListener("online", onSynced);
     return () => {
-      active = false;
+      window.removeEventListener("billkhana:synced", onSynced);
+      window.removeEventListener("online", onSynced);
     };
-  }, [slug, days]);
+  }, [loadDashboard]);
 
   if (loading) {
     return (
@@ -175,7 +184,17 @@ export default function TenantAdminDashboardPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-stone-900">Dashboard</h1>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-2xl font-bold text-stone-900">Dashboard</h1>
+            {(isOfflineMode || pendingLocalCount > 0) && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
+                <WifiOff className="h-3.5 w-3.5" />
+                {isOfflineMode
+                  ? "Offline Mode (Live Local Totals)"
+                  : `${pendingLocalCount} Pending Sync Included`}
+              </span>
+            )}
+          </div>
           <p className="text-sm text-stone-500">
             Sales overview &amp; performance metrics
           </p>

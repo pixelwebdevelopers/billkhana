@@ -3,23 +3,17 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { Printer, XCircle, Loader2 } from "lucide-react";
+import { Printer, XCircle, Loader2, WifiOff } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
 import { formatMoney } from "@/lib/money";
+import { fetchWithTimeout, safeJson } from "@/lib/offline-sync";
+import {
+  mergeOfflineOrders,
+  saveOrdersSnapshot,
+  type OfflineAwareOrderRow,
+} from "@/lib/offline-analytics";
 
-interface OrderRow {
-  id: number;
-  order_number: string;
-  order_type: string;
-  table_no: string | null;
-  total: number;
-  payment_type: string;
-  status: "completed" | "cancelled";
-  synced_from_offline: number;
-  created_at: string;
-  cashier_name: string | null;
-  customer_name: string | null;
-}
+type OrderRow = OfflineAwareOrderRow;
 
 export default function TenantAdminOrdersPage() {
   const { tenant: slug } = useParams<{ tenant: string }>();
@@ -32,9 +26,23 @@ export default function TenantAdminOrdersPage() {
 
   const loadOrders = useCallback(async () => {
     try {
-      const res = await fetch(`/api/t/${slug}/orders?limit=100`);
-      const data = await res.json();
-      setOrders(data.orders || []);
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        throw new Error("offline");
+      }
+      const res = await fetchWithTimeout(
+        `/api/t/${slug}/orders?limit=100`,
+        undefined,
+        7000
+      );
+      if (!res.ok) throw new Error("offline");
+      const data = await safeJson<{ orders?: OrderRow[] }>(res);
+      const serverOrders = data?.orders || [];
+      await saveOrdersSnapshot(slug, serverOrders);
+      const merged = await mergeOfflineOrders(slug, serverOrders);
+      setOrders(merged);
+    } catch {
+      const merged = await mergeOfflineOrders(slug, null);
+      setOrders(merged);
     } finally {
       setLoading(false);
     }
@@ -42,6 +50,13 @@ export default function TenantAdminOrdersPage() {
 
   useEffect(() => {
     loadOrders();
+    const onSynced = () => loadOrders();
+    window.addEventListener("billkhana:synced", onSynced);
+    window.addEventListener("online", onSynced);
+    return () => {
+      window.removeEventListener("billkhana:synced", onSynced);
+      window.removeEventListener("online", onSynced);
+    };
   }, [loadOrders]);
 
   async function handleCancel(e: React.FormEvent) {
@@ -125,24 +140,31 @@ export default function TenantAdminOrdersPage() {
                   </td>
                   <td className="px-4 py-3">
                     <span
-                      className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                        o.status === "completed"
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                        o.is_pending_offline
+                          ? "bg-amber-100 text-amber-800"
+                          : o.status === "completed"
                           ? "bg-emerald-100 text-emerald-800"
                           : "bg-red-100 text-red-700"
                       }`}
                     >
-                      {o.status}
+                      {o.is_pending_offline && <WifiOff className="h-3 w-3" />}
+                      {o.is_pending_offline ? "Pending Sync" : o.status}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right space-x-2">
                     <Link
-                      href={`/${slug}/receipt/${o.id}`}
+                      href={
+                        o.is_pending_offline && o.client_order_id
+                          ? `/${slug}/receipt/offline-${o.client_order_id}`
+                          : `/${slug}/receipt/${o.id}`
+                      }
                       className="inline-flex items-center gap-1 rounded-lg border border-stone-200 px-2.5 py-1 text-xs font-semibold text-stone-700 hover:bg-stone-100"
                     >
                       <Printer className="h-3.5 w-3.5" />
                       Receipt
                     </Link>
-                    {o.status === "completed" && (
+                    {o.status === "completed" && !o.is_pending_offline && (
                       <button
                         type="button"
                         onClick={() => {

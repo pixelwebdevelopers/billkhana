@@ -37,12 +37,20 @@ export default function TenantAdminLayout({
   const [logoPath, setLogoPath] = useState<string | null>(null);
 
   useEffect(() => {
-    const onOnline = () => {
-      syncAllPending(slug, true).catch(() => {});
+    const runSync = () => {
+      syncAllPending(slug, true)
+        .then((res) => {
+          if (res.syncedCount > 0) {
+            window.dispatchEvent(
+              new CustomEvent("billkhana:synced", { detail: { slug } })
+            );
+          }
+        })
+        .catch(() => {});
     };
-    window.addEventListener("online", onOnline);
+    window.addEventListener("online", runSync);
     if (navigator.onLine) {
-      syncAllPending(slug, true).catch(() => {});
+      runSync();
       // Silently keep POS menu, static chunks & offline cache fresh for this business
       prewarmRoutesForOffline(slug).catch(() => {});
       fetch(`/api/t/${slug}/pos/init`)
@@ -54,7 +62,7 @@ export default function TenantAdminLayout({
         })
         .catch(() => {});
     }
-    return () => window.removeEventListener("online", onOnline);
+    return () => window.removeEventListener("online", runSync);
   }, [slug]);
 
   useEffect(() => {

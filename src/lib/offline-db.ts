@@ -122,6 +122,13 @@ export interface SyncQueueItem {
   created_at: number;
 }
 
+export interface KvCacheEntry {
+  key: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  value: any;
+  updated_at: number;
+}
+
 class BillKhanaOfflineDB extends Dexie {
   categories!: Table<LocalCategory, [string, number]>;
   products!: Table<LocalProduct, [string, number]>;
@@ -132,6 +139,7 @@ class BillKhanaOfflineDB extends Dexie {
   pending_orders!: Table<PendingOrderRecord, string>;
   offline_receipts!: Table<OfflineOrderPayload, string>;
   sync_queue!: Table<SyncQueueItem, number>;
+  kv_cache!: Table<KvCacheEntry, string>;
 
   constructor() {
     super("billkhana_dexie_db");
@@ -156,6 +164,20 @@ class BillKhanaOfflineDB extends Dexie {
       offline_receipts: "client_order_id, tenant_slug, offline_created_at",
       sync_queue:
         "++id, tenant_slug, entity, action, status, next_retry_at, created_at",
+    });
+    this.version(3).stores({
+      categories: "[tenant_slug+id], tenant_slug, sort_order",
+      products: "[tenant_slug+id], tenant_slug, category_id, sort_order",
+      customers: "[tenant_slug+id], tenant_slug",
+      expenses: "[tenant_slug+id], tenant_slug, expense_date",
+      offline_users: "[tenant_slug+username], tenant_slug",
+      tenant_meta: "tenant_slug",
+      pending_orders:
+        "client_order_id, tenant_slug, status, next_retry_at, offline_created_at",
+      offline_receipts: "client_order_id, tenant_slug, offline_created_at",
+      sync_queue:
+        "++id, tenant_slug, entity, action, status, next_retry_at, created_at",
+      kv_cache: "key",
     });
   }
 }
@@ -459,5 +481,26 @@ export async function getPendingSyncCount(tenantSlug: string): Promise<number> {
     return ordersCount + queueCount;
   } catch {
     return 0;
+  }
+}
+
+export async function setKvCache<T>(key: string, value: T): Promise<void> {
+  if (typeof window === "undefined") return;
+  try {
+    const db = getOfflineDb();
+    await db.kv_cache.put({ key, value, updated_at: Date.now() });
+  } catch {
+    // ignore storage failures
+  }
+}
+
+export async function getKvCache<T>(key: string): Promise<T | null> {
+  if (typeof window === "undefined") return null;
+  try {
+    const db = getOfflineDb();
+    const row = await db.kv_cache.get(key);
+    return row ? (row.value as T) : null;
+  } catch {
+    return null;
   }
 }
