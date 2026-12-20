@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { Save, Loader2, Upload, Trash2, Store } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
 import type { AppSettings } from "@/lib/settings";
+import { compressImageFile, fetchWithTimeout } from "@/lib/offline-sync";
 
 export default function TenantAdminSettingsPage() {
   const { tenant: slug } = useParams<{ tenant: string }>();
@@ -22,23 +23,37 @@ export default function TenantAdminSettingsPage() {
   }, [slug]);
 
   async function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file || !form) return;
+    const rawFile = e.target.files?.[0];
+    if (!rawFile || !form) return;
     setUploadingLogo(true);
     try {
+      const file = await compressImageFile(rawFile, 512, 0.86);
       const fd = new FormData();
       fd.append("file", file);
-      const res = await fetch(`/api/t/${slug}/uploads`, {
-        method: "POST",
-        body: fd,
-      });
-      const data = await res.json();
+      const res = await fetchWithTimeout(
+        `/api/t/${slug}/uploads`,
+        {
+          method: "POST",
+          body: fd,
+        },
+        30000
+      );
+      const text = await res.text();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let data: any = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        data = {};
+      }
       if (!res.ok) {
-        toast.error(data.error || "Failed to upload logo");
+        toast.error(data.error || `Failed to upload logo (HTTP ${res.status})`);
         return;
       }
       setForm({ ...form, restaurant_logo: data.path });
       toast.success("Logo uploaded — click Save Settings to apply");
+    } catch {
+      toast.error("Network error while uploading logo");
     } finally {
       setUploadingLogo(false);
     }

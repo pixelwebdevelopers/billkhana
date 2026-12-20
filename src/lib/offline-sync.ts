@@ -36,7 +36,7 @@ export function fileToDataUrl(file: File): Promise<string> {
   });
 }
 
-function dataUrlToFile(dataUrl: string, filename = "upload.webp"): File {
+export function dataUrlToFile(dataUrl: string, filename = "upload.webp"): File {
   const [header, base64] = dataUrl.split(",");
   const mimeMatch = header.match(/data:([^;]+);/);
   const mime = mimeMatch ? mimeMatch[1] : "image/webp";
@@ -46,6 +46,44 @@ function dataUrlToFile(dataUrl: string, filename = "upload.webp"): File {
     bytes[i] = bin.charCodeAt(i);
   }
   return new File([bytes], filename, { type: mime });
+}
+
+export async function compressImageFile(
+  file: File,
+  maxDim = 800,
+  quality = 0.84
+): Promise<File> {
+  if (typeof window === "undefined") return file;
+  try {
+    const imgUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("Image decode failed"));
+        el.src = imgUrl;
+      });
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const targetW = Math.max(1, Math.round(img.width * scale));
+      const targetH = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return file;
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/webp", quality)
+      );
+      if (!blob) return file;
+      return new File([blob], "image.webp", { type: "image/webp" });
+    } finally {
+      URL.revokeObjectURL(imgUrl);
+    }
+  } catch {
+    return file;
+  }
 }
 
 async function markQueueItemFailed(item: SyncQueueItem, errorMsg: string) {

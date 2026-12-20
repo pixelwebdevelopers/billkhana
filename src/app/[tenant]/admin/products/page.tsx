@@ -6,7 +6,12 @@ import { Plus, Trash2, Edit3, Upload, Loader2, X } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
 import { formatMoney } from "@/lib/money";
 import { getOfflineDb, enqueueSyncMutation } from "@/lib/offline-db";
-import { fetchWithTimeout, fileToDataUrl } from "@/lib/offline-sync";
+import {
+  fetchWithTimeout,
+  fileToDataUrl,
+  dataUrlToFile,
+  compressImageFile,
+} from "@/lib/offline-sync";
 
 interface Category {
   id: number;
@@ -225,23 +230,47 @@ export default function TenantAdminProductsPage() {
   }
 
   async function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
     setUploading(true);
     try {
-      if (!navigator.onLine) throw new Error("offline");
+      const file = await compressImageFile(rawFile, 800, 0.84);
+      if (!navigator.onLine) {
+        const dataUrl = await fileToDataUrl(file);
+        setForm((prev) => ({
+          ...prev,
+          image_path: dataUrl,
+          local_image_data_url: dataUrl,
+        }));
+        toast.info(
+          "Image saved locally — will upload to cloud storage when online"
+        );
+        return;
+      }
+
       const fd = new FormData();
       fd.append("file", file);
       const res = await fetchWithTimeout(
         `/api/t/${slug}/uploads`,
         { method: "POST", body: fd },
-        10000
+        30000
       );
-      const data = await res.json();
+      const text = await res.text();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let data: any = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        data = {};
+      }
+
       if (!res.ok) {
-        toast.error(data.error || "Upload failed");
+        toast.error(
+          data.error || `Upload failed (HTTP ${res.status})`
+        );
         return;
       }
+
       setForm((prev) => ({
         ...prev,
         image_path: data.path,
@@ -249,13 +278,16 @@ export default function TenantAdminProductsPage() {
       }));
       toast.success("Image uploaded");
     } catch {
-      const dataUrl = await fileToDataUrl(file);
+      const compressed = await compressImageFile(rawFile, 800, 0.84);
+      const dataUrl = await fileToDataUrl(compressed);
       setForm((prev) => ({
         ...prev,
         image_path: dataUrl,
         local_image_data_url: dataUrl,
       }));
-      toast.info("Image saved locally — will upload to R2 when online");
+      toast.info(
+        "Image saved locally — will upload to cloud storage when online"
+      );
     } finally {
       setUploading(false);
     }
@@ -264,17 +296,49 @@ export default function TenantAdminProductsPage() {
   async function handleSaveProduct(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
-    const payload = {
-      name: form.name.trim(),
-      price: Number(form.price),
-      category_id: form.category_id ? Number(form.category_id) : null,
-      image_path: form.local_image_data_url ? null : form.image_path || null,
-      is_active: form.is_active,
-    };
+    let resolvedImagePath: string | null = form.local_image_data_url
+      ? null
+      : form.image_path || null;
+
     try {
       if (!navigator.onLine || (editing && editing.id < 0)) {
         throw new Error("offline");
       }
+
+      // If an image was staged locally, upload it to cloud storage before saving
+      if (form.local_image_data_url) {
+        const fd = new FormData();
+        fd.append("file", dataUrlToFile(form.local_image_data_url));
+        const upRes = await fetchWithTimeout(
+          `/api/t/${slug}/uploads`,
+          { method: "POST", body: fd },
+          30000
+        );
+        const upText = await upRes.text();
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        let upData: any = {};
+        try {
+          upData = upText ? JSON.parse(upText) : {};
+        } catch {
+          upData = {};
+        }
+        if (!upRes.ok) {
+          toast.error(
+            upData.error || `Image upload failed (HTTP ${upRes.status})`
+          );
+          return;
+        }
+        resolvedImagePath = upData.path;
+      }
+
+      const payload = {
+        name: form.name.trim(),
+        price: Number(form.price),
+        category_id: form.category_id ? Number(form.category_id) : null,
+        image_path: resolvedImagePath,
+        is_active: form.is_active,
+      };
+
       const url = editing
         ? `/api/t/${slug}/products/${editing.id}`
         : `/api/t/${slug}/products`;
@@ -285,7 +349,7 @@ export default function TenantAdminProductsPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
         },
-        7000
+        10000
       );
       if (!res.ok) {
         const d = await res.json();
@@ -296,6 +360,13 @@ export default function TenantAdminProductsPage() {
       setModalOpen(false);
       loadData();
     } catch {
+      const payload = {
+        name: form.name.trim(),
+        price: Number(form.price),
+        category_id: form.category_id ? Number(form.category_id) : null,
+        image_path: resolvedImagePath,
+        is_active: form.is_active,
+      };
       const db = getOfflineDb();
       const targetId = editing ? editing.id : -Date.now();
       const catName =
