@@ -1,6 +1,12 @@
 "use client";
 
-import React, { createContext, useContext, useState, useCallback } from "react";
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useCallback,
+  useMemo,
+} from "react";
 import { CheckCircle2, XCircle, Info, X } from "lucide-react";
 
 type ToastType = "success" | "error" | "info";
@@ -24,24 +30,32 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
   const push = useCallback((type: ToastType, message: string) => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
-    setToasts((prev) => [...prev, { id, type, message }]);
+    setToasts((prev) => {
+      if (prev.some((t) => t.type === type && t.message === message)) {
+        return prev;
+      }
+      return [...prev.slice(-2), { id, type, message }];
+    });
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 3500);
   }, []);
 
-  const dismiss = (id: number) => {
+  const dismiss = useCallback((id: number) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
-  };
+  }, []);
+
+  const contextValue = useMemo<ToastContextValue>(
+    () => ({
+      success: (m: string) => push("success", m),
+      error: (m: string) => push("error", m),
+      info: (m: string) => push("info", m),
+    }),
+    [push]
+  );
 
   return (
-    <ToastContext.Provider
-      value={{
-        success: (m) => push("success", m),
-        error: (m) => push("error", m),
-        info: (m) => push("info", m),
-      }}
-    >
+    <ToastContext.Provider value={contextValue}>
       {children}
       <div className="no-print fixed bottom-4 right-4 z-[100] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0">
         {toasts.map((t) => (
