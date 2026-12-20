@@ -13,7 +13,11 @@ import {
   hasOfflineUsers,
   verifyOfflineUserCredential,
 } from "@/lib/offline-db";
-import { fetchWithTimeout } from "@/lib/offline-sync";
+import {
+  fetchWithTimeout,
+  prewarmRoutesForOffline,
+  safeJson,
+} from "@/lib/offline-sync";
 
 interface PublicTenant {
   id: number;
@@ -43,8 +47,12 @@ export default function TenantLoginPage() {
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
 
+    if (navigator.onLine) {
+      prewarmRoutesForOffline(slug).catch(() => {});
+    }
+
     fetch(`/api/t/${slug}/public`)
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => (r.ok ? safeJson<{ tenant?: PublicTenant }>(r) : null))
       .then((data) => {
         if (data?.tenant) setTenant(data.tenant);
       })
@@ -91,9 +99,15 @@ export default function TenantLoginPage() {
         },
         7000
       );
-      const data = await res.json();
-      if (!res.ok) {
-        const msg = data.error || "Invalid username or password";
+      const data = await safeJson<{
+        error?: string;
+        user?: { id: number; fullName: string; role: "admin" | "cashier" };
+      }>(res);
+      if (res.status === 503) {
+        throw new Error("Offline");
+      }
+      if (!res.ok || !data?.user) {
+        const msg = data?.error || "Invalid username or password";
         setErrorMessage(msg);
         toast.error(msg);
         return;
@@ -106,21 +120,27 @@ export default function TenantLoginPage() {
       });
 
       if (typeof window !== "undefined") {
-        localStorage.removeItem(`bk_offline_auth_${slug}`);
+        try {
+          localStorage.removeItem(`bk_offline_auth_${slug}`);
+        } catch {
+          // ignore storage errors
+        }
       }
 
-      // Pre-warm POS page & Dexie menu cache so offline login works immediately even for admins
+      // Pre-warm POS page, static JS/CSS chunks, & Dexie menu cache so offline login works immediately
       await Promise.race([
         Promise.all([
-          fetch(`/${slug}/pos`).catch(() => {}),
+          prewarmRoutesForOffline(slug).catch(() => {}),
           fetch(`/api/t/${slug}/pos/init`)
-            .then((r) => (r.ok ? r.json() : null))
+            .then((r) => (r.ok ? safeJson(r) : null))
             .then((initData) => {
-              if (initData?.products) return savePosCache(slug, initData);
+              if (initData && "products" in initData) {
+                return savePosCache(slug, initData as Parameters<typeof savePosCache>[1]);
+              }
             })
             .catch(() => {}),
         ]),
-        new Promise((resolve) => setTimeout(resolve, 2500)),
+        new Promise((resolve) => setTimeout(resolve, 3500)),
       ]);
 
       toast.success(`Signed in as ${data.user.fullName}`);
@@ -160,16 +180,20 @@ export default function TenantLoginPage() {
         return;
       }
 
-      localStorage.setItem(
-        `bk_offline_auth_${slug}`,
-        JSON.stringify({
-          userId: offlineUser.userId,
-          username: offlineUser.username,
-          fullName: offlineUser.fullName,
-          role: offlineUser.role,
-          ts: Date.now(),
-        })
-      );
+      try {
+        localStorage.setItem(
+          `bk_offline_auth_${slug}`,
+          JSON.stringify({
+            userId: offlineUser.userId,
+            username: offlineUser.username,
+            fullName: offlineUser.fullName,
+            role: offlineUser.role,
+            ts: Date.now(),
+          })
+        );
+      } catch {
+        // ignore storage errors
+      }
       toast.info(`Signed in offline as ${offlineUser.fullName}`);
       window.location.assign(`/${slug}/pos`);
     } finally {

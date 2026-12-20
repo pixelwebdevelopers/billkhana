@@ -79,7 +79,8 @@ export default function TenantAdminDashboardPage() {
           window.location.assign(`/${slug}/login`);
           return;
         }
-        const json = await res.json();
+        const text = await res.text();
+        const json = text ? JSON.parse(text) : null;
         if (!active) return;
         if (!res.ok || !json?.cards) {
           setError(json?.error || "Failed to load dashboard");

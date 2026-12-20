@@ -3,7 +3,11 @@
 import React, { useEffect, useState } from "react";
 import { useParams, usePathname } from "next/navigation";
 import Link from "next/link";
-import { syncAllPending } from "@/lib/offline-sync";
+import {
+  syncAllPending,
+  prewarmRoutesForOffline,
+  safeJson,
+} from "@/lib/offline-sync";
 import { savePosCache } from "@/lib/offline-db";
 import {
   LayoutDashboard,
@@ -39,12 +43,14 @@ export default function TenantAdminLayout({
     window.addEventListener("online", onOnline);
     if (navigator.onLine) {
       syncAllPending(slug, true).catch(() => {});
-      // Silently keep POS menu & offline cache fresh for this business
-      fetch(`/${slug}/pos`).catch(() => {});
+      // Silently keep POS menu, static chunks & offline cache fresh for this business
+      prewarmRoutesForOffline(slug).catch(() => {});
       fetch(`/api/t/${slug}/pos/init`)
-        .then((r) => (r.ok ? r.json() : null))
+        .then((r) => (r.ok ? safeJson(r) : null))
         .then((data) => {
-          if (data?.products) return savePosCache(slug, data);
+          if (data && "products" in data) {
+            return savePosCache(slug, data as Parameters<typeof savePosCache>[1]);
+          }
         })
         .catch(() => {});
     }
@@ -53,7 +59,7 @@ export default function TenantAdminLayout({
 
   useEffect(() => {
     fetch(`/api/t/${slug}/public`)
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => (r.ok ? safeJson<{ tenant?: { name: string; logo_path: string | null } }>(r) : null))
       .then((data) => {
         if (data?.tenant) {
           setTenantName(data.tenant.name);

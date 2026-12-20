@@ -9,6 +9,76 @@ import {
 } from "./offline-db";
 
 const inFlightTenants = new Set<string>();
+const prewarmedSlugs = new Set<string>();
+
+export async function safeJson<T = Record<string, unknown>>(
+  res: Response
+): Promise<T | null> {
+  try {
+    const text = await res.text();
+    if (!text) return null;
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fetches key tenant route HTMLs and all referenced /_next/static/ JS/CSS chunks
+ * while online so the Service Worker caches the full app shell for offline use.
+ */
+export async function prewarmRoutesForOffline(slug: string): Promise<void> {
+  if (typeof window === "undefined" || !navigator.onLine || !slug) return;
+  if (prewarmedSlugs.has(slug)) return;
+  prewarmedSlugs.add(slug);
+
+  const routes = [
+    `/${slug}/pos`,
+    `/${slug}/login`,
+    `/${slug}/orders`,
+    `/${slug}/admin`,
+    `/${slug}/admin/products`,
+    `/${slug}/admin/customers`,
+    `/${slug}/admin/expenses`,
+  ];
+
+  const assetUrls = new Set<string>();
+
+  await Promise.all(
+    routes.map(async (route) => {
+      try {
+        const res = await fetchWithTimeout(
+          route,
+          { credentials: "include" },
+          10000
+        );
+        if (!res.ok) return;
+        const html = await res.text();
+        const matches = html.match(/\/_next\/static\/[^"'\s<>\\)]+/g);
+        if (matches) {
+          for (const m of matches) {
+            assetUrls.add(m);
+          }
+        }
+      } catch {
+        // Ignore individual route fetch failures
+      }
+    })
+  );
+
+  const assets = Array.from(assetUrls);
+  const batchSize = 6;
+  for (let i = 0; i < assets.length; i += batchSize) {
+    const batch = assets.slice(i, i + batchSize);
+    await Promise.all(
+      batch.map((url) =>
+        fetchWithTimeout(url, { credentials: "same-origin" }, 10000).catch(
+          () => null
+        )
+      )
+    );
+  }
+}
 
 export async function fetchWithTimeout(
   input: RequestInfo | URL,

@@ -1,4 +1,4 @@
-const CACHE_NAME = "billkhana-pos-v7";
+const CACHE_NAME = "billkhana-pos-v8";
 const STATIC_ASSETS = [
   "/",
   "/manifest.webmanifest",
@@ -45,8 +45,9 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Cache-first for immutable static icons & uploaded R2/DB images
+  // Cache-first for immutable hashed Next.js assets, static icons & uploaded images
   if (
+    url.pathname.startsWith("/_next/static/") ||
     url.pathname.startsWith("/icons/") ||
     url.pathname.startsWith("/api/images/") ||
     url.pathname.startsWith("/api/r2/") ||
@@ -55,13 +56,15 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       caches.match(request).then((cached) => {
         if (cached) return cached;
-        return fetch(request).then((res) => {
-          if (res.ok) {
-            const clone = res.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(request, clone));
-          }
-          return res;
-        });
+        return fetch(request)
+          .then((res) => {
+            if (res.ok) {
+              const clone = res.clone();
+              caches.open(CACHE_NAME).then((c) => c.put(request, clone));
+            }
+            return res;
+          })
+          .catch(() => new Response("", { status: 504 }));
       })
     );
     return;
@@ -70,11 +73,29 @@ self.addEventListener("fetch", (event) => {
   const isRsc =
     request.headers.get("RSC") === "1" || url.searchParams.has("_rsc");
 
-  // Network-first with cache fallback for JS/CSS chunks, pages, RSC, manifests, icons, and tenant GET APIs
+  // Network-first for RSC flight payloads (exact match only; never serve HTML for RSC)
+  if (isRsc) {
+    event.respondWith(
+      fetch(request)
+        .then((res) => {
+          if (res.ok) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(request, clone));
+          }
+          return res;
+        })
+        .catch(async () => {
+          const cached = await caches.match(request);
+          if (cached) return cached;
+          return new Response("", { status: 503 });
+        })
+    );
+    return;
+  }
+
+  // Network-first with cache fallback for pages, manifests, and tenant GET APIs
   if (
-    url.pathname.startsWith("/_next/static/") ||
     request.mode === "navigate" ||
-    isRsc ||
     url.pathname.endsWith("/pos") ||
     url.pathname.endsWith("/login") ||
     url.pathname.startsWith("/api/t/")
@@ -89,22 +110,27 @@ self.addEventListener("fetch", (event) => {
           return res;
         })
         .catch(async () => {
-          const cached = await caches.match(request, { ignoreSearch: true });
+          const cached =
+            (await caches.match(request)) ||
+            (request.mode === "navigate"
+              ? await caches.match(url.pathname)
+              : null);
           if (cached) return cached;
 
           if (request.mode === "navigate") {
             const parts = url.pathname.split("/").filter(Boolean);
             if (parts.length >= 1) {
-              const posShell = await caches.match(`/${parts[0]}/pos`, {
-                ignoreSearch: true,
-              });
+              const posShell = await caches.match(`/${parts[0]}/pos`);
               if (posShell) return posShell;
-              const loginShell = await caches.match(`/${parts[0]}/login`, {
-                ignoreSearch: true,
-              });
+              const loginShell = await caches.match(`/${parts[0]}/login`);
               if (loginShell) return loginShell;
             }
+            return new Response("Offline", {
+              status: 503,
+              headers: { "Content-Type": "text/plain" },
+            });
           }
+
           return new Response(
             JSON.stringify({ offline: true, error: "Offline" }),
             {

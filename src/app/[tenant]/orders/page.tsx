@@ -40,9 +40,12 @@ export default function TenantOrdersPage() {
           `/api/t/${slug}/orders?q=${encodeURIComponent(search)}`
         );
         if (res.ok && active) {
-          const data = await res.json();
-          setOrders(data.orders || []);
+          const text = await res.text();
+          const data = text ? JSON.parse(text) : null;
+          setOrders(data?.orders || []);
         }
+      } catch {
+        // Offline or network error — pending offline orders are still shown above
       } finally {
         if (active) setLoading(false);
       }

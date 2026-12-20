@@ -48,7 +48,12 @@ import {
   enqueueSyncMutation,
   type OfflineOrderPayload,
 } from "@/lib/offline-db";
-import { fetchWithTimeout, syncAllPending } from "@/lib/offline-sync";
+import {
+  fetchWithTimeout,
+  prewarmRoutesForOffline,
+  safeJson,
+  syncAllPending,
+} from "@/lib/offline-sync";
 
 interface Category {
   id: number;
@@ -235,7 +240,15 @@ export default function TenantPosPage() {
           return;
         }
         if (res.ok) {
-          const data = await res.json();
+          const data = await safeJson<{
+            user: PosUser;
+            tenant: PosTenant;
+            settings: AppSettings;
+            categories?: Category[];
+            products?: Product[];
+            customers?: Customer[];
+          }>(res);
+          if (!data || !data.user) throw new Error("Invalid init response");
           if (!mounted) return;
           setUser(data.user);
           setTenant(data.tenant);
@@ -243,14 +256,30 @@ export default function TenantPosPage() {
           setCategories(data.categories || []);
           setProducts(data.products || []);
           setCustomers(data.customers || []);
-          await savePosCache(slug, data);
+          await savePosCache(slug, {
+            ...data,
+            categories: data.categories || [],
+            products: data.products || [],
+            customers: data.customers || [],
+          });
+          prewarmRoutesForOffline(slug).catch(() => {});
         } else {
           throw new Error("Init failed");
         }
       } catch {
         const cached = await getPosCache(slug);
         if (cached && mounted) {
-          setUser(cached.user);
+          let activeUser = cached.user;
+          try {
+            const rawAuth = localStorage.getItem(`bk_offline_auth_${slug}`);
+            if (rawAuth) {
+              const parsed = JSON.parse(rawAuth) as PosUser;
+              if (parsed?.userId) activeUser = parsed;
+            }
+          } catch {
+            // ignore storage parse error
+          }
+          setUser(activeUser);
           setTenant(cached.tenant);
           setSettings(cached.settings);
           setCategories(cached.categories || []);
@@ -561,9 +590,16 @@ export default function TenantPosPage() {
         8000
       );
 
-      const data = await res.json();
-      if (!res.ok) {
-        toast.error(data.error || "Failed to place order");
+      if (res.status >= 500) {
+        throw new Error("Server unreachable");
+      }
+      const data = await safeJson<{
+        error?: string;
+        orderNumber?: string;
+        orderId?: number;
+      }>(res);
+      if (!res.ok || !data) {
+        toast.error(data?.error || "Failed to place order");
         return;
       }
 
@@ -599,9 +635,12 @@ export default function TenantPosPage() {
         },
         7000
       );
-      const data = await res.json();
-      if (!res.ok) {
-        toast.error(data.error || "Failed to add customer");
+      if (res.status >= 500) {
+        throw new Error("Server unreachable");
+      }
+      const data = await safeJson<{ id?: number; error?: string }>(res);
+      if (!res.ok || !data?.id) {
+        toast.error(data?.error || "Failed to add customer");
         return;
       }
       const created: Customer = {
@@ -667,11 +706,17 @@ export default function TenantPosPage() {
         6000
       );
       if (res.ok) {
-        const data = await res.json();
-        setTodayExpenses(data.expenses || []);
-        setTodayExpenseTotal(Number(data.summary?.todayTotal || 0));
-        return;
+        const data = await safeJson<{
+          expenses?: Array<{ id: number; title: string; category: string; amount: number }>;
+          summary?: { todayTotal?: number };
+        }>(res);
+        if (data) {
+          setTodayExpenses(data.expenses || []);
+          setTodayExpenseTotal(Number(data.summary?.todayTotal || 0));
+          return;
+        }
       }
+      throw new Error("offline");
     } catch {
       const db = getOfflineDb();
       const local = await db.expenses
@@ -718,9 +763,12 @@ export default function TenantPosPage() {
         },
         7000
       );
-      const data = await res.json();
+      if (res.status >= 500) {
+        throw new Error("Server unreachable");
+      }
+      const data = await safeJson<{ error?: string }>(res);
       if (!res.ok) {
-        toast.error(data.error || "Failed to log expense");
+        toast.error(data?.error || "Failed to log expense");
         return;
       }
       toast.success("Expense logged");
