@@ -167,12 +167,14 @@ export async function syncAllPending(
           } else if (entity === "product") {
             let imagePath = item.payload.image_path ?? null;
             if (item.local_image_data_url) {
-              const fd = new FormData();
-              fd.append("file", dataUrlToFile(item.local_image_data_url));
               const upRes = await fetchWithTimeout(
                 `/api/t/${tenantSlug}/uploads`,
-                { method: "POST", body: fd },
-                15000
+                {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ dataUrl: item.local_image_data_url }),
+                },
+                30000
               );
               if (!upRes.ok) {
                 throw new Error(`Image upload failed (${upRes.status})`);

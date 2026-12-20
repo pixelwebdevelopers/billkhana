@@ -5,7 +5,11 @@ import { useParams } from "next/navigation";
 import { Save, Loader2, Upload, Trash2, Store } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
 import type { AppSettings } from "@/lib/settings";
-import { compressImageFile, fetchWithTimeout } from "@/lib/offline-sync";
+import {
+  compressImageFile,
+  fetchWithTimeout,
+  fileToDataUrl,
+} from "@/lib/offline-sync";
 
 export default function TenantAdminSettingsPage() {
   const { tenant: slug } = useParams<{ tenant: string }>();
@@ -28,13 +32,13 @@ export default function TenantAdminSettingsPage() {
     setUploadingLogo(true);
     try {
       const file = await compressImageFile(rawFile, 512, 0.86);
-      const fd = new FormData();
-      fd.append("file", file);
+      const dataUrl = await fileToDataUrl(file);
       const res = await fetchWithTimeout(
         `/api/t/${slug}/uploads`,
         {
           method: "POST",
-          body: fd,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ dataUrl }),
         },
         30000
       );

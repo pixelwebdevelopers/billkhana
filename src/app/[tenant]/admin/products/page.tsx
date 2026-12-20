@@ -9,7 +9,6 @@ import { getOfflineDb, enqueueSyncMutation } from "@/lib/offline-db";
 import {
   fetchWithTimeout,
   fileToDataUrl,
-  dataUrlToFile,
   compressImageFile,
 } from "@/lib/offline-sync";
 
@@ -235,8 +234,8 @@ export default function TenantAdminProductsPage() {
     setUploading(true);
     try {
       const file = await compressImageFile(rawFile, 800, 0.84);
+      const dataUrl = await fileToDataUrl(file);
       if (!navigator.onLine) {
-        const dataUrl = await fileToDataUrl(file);
         setForm((prev) => ({
           ...prev,
           image_path: dataUrl,
@@ -248,11 +247,13 @@ export default function TenantAdminProductsPage() {
         return;
       }
 
-      const fd = new FormData();
-      fd.append("file", file);
       const res = await fetchWithTimeout(
         `/api/t/${slug}/uploads`,
-        { method: "POST", body: fd },
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ dataUrl }),
+        },
         30000
       );
       const text = await res.text();
@@ -265,9 +266,7 @@ export default function TenantAdminProductsPage() {
       }
 
       if (!res.ok) {
-        toast.error(
-          data.error || `Upload failed (HTTP ${res.status})`
-        );
+        toast.error(data.error || `Upload failed (HTTP ${res.status})`);
         return;
       }
 
@@ -307,11 +306,13 @@ export default function TenantAdminProductsPage() {
 
       // If an image was staged locally, upload it to cloud storage before saving
       if (form.local_image_data_url) {
-        const fd = new FormData();
-        fd.append("file", dataUrlToFile(form.local_image_data_url));
         const upRes = await fetchWithTimeout(
           `/api/t/${slug}/uploads`,
-          { method: "POST", body: fd },
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ dataUrl: form.local_image_data_url }),
+          },
           30000
         );
         const upText = await upRes.text();
