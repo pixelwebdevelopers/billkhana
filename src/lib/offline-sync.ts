@@ -27,9 +27,12 @@ export async function safeJson<T = Record<string, unknown>>(
  * Fetches key tenant route HTMLs and all referenced /_next/static/ JS/CSS chunks
  * while online so the Service Worker caches the full app shell for offline use.
  */
-export async function prewarmRoutesForOffline(slug: string): Promise<void> {
+export async function prewarmRoutesForOffline(
+  slug: string,
+  force = false
+): Promise<void> {
   if (typeof window === "undefined" || !navigator.onLine || !slug) return;
-  if (prewarmedSlugs.has(slug)) return;
+  if (!force && prewarmedSlugs.has(slug)) return;
   prewarmedSlugs.add(slug);
 
   const routes = [

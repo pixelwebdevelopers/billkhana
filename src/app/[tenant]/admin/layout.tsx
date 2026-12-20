@@ -81,7 +81,17 @@ export default function TenantAdminLayout({
   ];
 
   async function handleLogout() {
-    await fetch(`/api/t/${slug}/auth/logout`, { method: "POST" });
+    try {
+      localStorage.removeItem(`bk_active_session_${slug}`);
+      localStorage.removeItem(`bk_offline_auth_${slug}`);
+    } catch {
+      // ignore
+    }
+    try {
+      await fetch(`/api/t/${slug}/auth/logout`, { method: "POST" });
+    } catch {
+      // allow logout even when offline
+    }
     window.location.assign(`/${slug}/login`);
   }
 

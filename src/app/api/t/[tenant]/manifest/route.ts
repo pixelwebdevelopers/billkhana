@@ -25,7 +25,7 @@ export async function GET(
       name: displayName,
       short_name: shortName,
       description: `Offline-ready Point of Sale for ${displayName}`,
-      start_url: `/${slug}/login`,
+      start_url: `/${slug}/pos`,
       scope: `/${slug}/`,
       display: "standalone",
       background_color: "#f8f0ed",

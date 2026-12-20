@@ -41,11 +41,32 @@ export default function TenantLoginPage() {
   const [errorMessage, setErrorMessage] = useState("");
 
   useEffect(() => {
-    setIsOffline(typeof navigator !== "undefined" && !navigator.onLine);
+    const currentlyOffline =
+      typeof navigator !== "undefined" && !navigator.onLine;
+    setIsOffline(currentlyOffline);
     const onOnline = () => setIsOffline(false);
     const onOffline = () => setIsOffline(true);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
+
+    // If user is already signed in (never clicked Logout) and opens the PWA offline,
+    // skip the login screen and enter the cached POS directly.
+    if (currentlyOffline) {
+      try {
+        const activeRaw = localStorage.getItem(`bk_active_session_${slug}`);
+        if (activeRaw) {
+          getPosCache(slug)
+            .then((cached) => {
+              if (cached?.products?.length) {
+                window.location.replace(`/${slug}/pos`);
+              }
+            })
+            .catch(() => {});
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
 
     if (navigator.onLine) {
       prewarmRoutesForOffline(slug).catch(() => {});
@@ -122,15 +143,25 @@ export default function TenantLoginPage() {
       if (typeof window !== "undefined") {
         try {
           localStorage.removeItem(`bk_offline_auth_${slug}`);
+          localStorage.setItem(
+            `bk_active_session_${slug}`,
+            JSON.stringify({
+              userId: data.user.id,
+              username: username.trim(),
+              fullName: data.user.fullName,
+              role: data.user.role,
+              ts: Date.now(),
+            })
+          );
         } catch {
           // ignore storage errors
         }
       }
 
-      // Pre-warm POS page, static JS/CSS chunks, & Dexie menu cache so offline login works immediately
+      // Pre-warm POS page, static JS/CSS chunks (forced post-auth), & Dexie menu cache
       await Promise.race([
         Promise.all([
-          prewarmRoutesForOffline(slug).catch(() => {}),
+          prewarmRoutesForOffline(slug, true).catch(() => {}),
           fetch(`/api/t/${slug}/pos/init`)
             .then((r) => (r.ok ? safeJson(r) : null))
             .then((initData) => {
@@ -181,16 +212,15 @@ export default function TenantLoginPage() {
       }
 
       try {
-        localStorage.setItem(
-          `bk_offline_auth_${slug}`,
-          JSON.stringify({
-            userId: offlineUser.userId,
-            username: offlineUser.username,
-            fullName: offlineUser.fullName,
-            role: offlineUser.role,
-            ts: Date.now(),
-          })
-        );
+        const sessionObj = JSON.stringify({
+          userId: offlineUser.userId,
+          username: offlineUser.username,
+          fullName: offlineUser.fullName,
+          role: offlineUser.role,
+          ts: Date.now(),
+        });
+        localStorage.setItem(`bk_offline_auth_${slug}`, sessionObj);
+        localStorage.setItem(`bk_active_session_${slug}`, sessionObj);
       } catch {
         // ignore storage errors
       }

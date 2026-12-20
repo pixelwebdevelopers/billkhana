@@ -1,4 +1,4 @@
-const CACHE_NAME = "billkhana-pos-v8";
+const CACHE_NAME = "billkhana-pos-v9";
 const STATIC_ASSETS = [
   "/",
   "/manifest.webmanifest",
@@ -30,6 +30,17 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+async function cleanCachedResponse(res) {
+  if (!res) return null;
+  if (!res.redirected) return res;
+  const headers = new Headers(res.headers);
+  return new Response(res.body, {
+    status: res.status || 200,
+    statusText: res.statusText || "OK",
+    headers,
+  });
+}
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
@@ -58,7 +69,7 @@ self.addEventListener("fetch", (event) => {
         if (cached) return cached;
         return fetch(request)
           .then((res) => {
-            if (res.ok) {
+            if (res.ok && !res.redirected) {
               const clone = res.clone();
               caches.open(CACHE_NAME).then((c) => c.put(request, clone));
             }
@@ -73,12 +84,12 @@ self.addEventListener("fetch", (event) => {
   const isRsc =
     request.headers.get("RSC") === "1" || url.searchParams.has("_rsc");
 
-  // Network-first for RSC flight payloads (exact match only; never serve HTML for RSC)
+  // Network-first for RSC flight payloads (exact match only; never serve HTML or redirects for RSC)
   if (isRsc) {
     event.respondWith(
       fetch(request)
         .then((res) => {
-          if (res.ok) {
+          if (res.ok && !res.redirected) {
             const clone = res.clone();
             caches.open(CACHE_NAME).then((c) => c.put(request, clone));
           }
@@ -86,7 +97,7 @@ self.addEventListener("fetch", (event) => {
         })
         .catch(async () => {
           const cached = await caches.match(request);
-          if (cached) return cached;
+          if (cached && !cached.redirected) return cached;
           return new Response("", { status: 503 });
         })
     );
@@ -103,9 +114,14 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request)
         .then((res) => {
-          if (res.ok) {
+          if (res.ok && !res.redirected) {
             const clone = res.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(request, clone));
+            caches.open(CACHE_NAME).then((c) => {
+              c.put(request, clone.clone());
+              if (request.mode === "navigate" && url.search) {
+                c.put(url.pathname, clone);
+              }
+            });
           }
           return res;
         })
@@ -115,16 +131,21 @@ self.addEventListener("fetch", (event) => {
             (request.mode === "navigate"
               ? await caches.match(url.pathname)
               : null);
-          if (cached) return cached;
+          if (cached) return cleanCachedResponse(cached);
 
           if (request.mode === "navigate") {
             const parts = url.pathname.split("/").filter(Boolean);
             if (parts.length >= 1) {
-              const posShell = await caches.match(`/${parts[0]}/pos`);
-              if (posShell) return posShell;
-              const loginShell = await caches.match(`/${parts[0]}/login`);
-              if (loginShell) return loginShell;
+              const order = url.pathname.endsWith("/login")
+                ? [`/${parts[0]}/login`, `/${parts[0]}/pos`]
+                : [`/${parts[0]}/pos`, `/${parts[0]}/login`];
+              for (const candidate of order) {
+                const shell = await caches.match(candidate);
+                if (shell) return cleanCachedResponse(shell);
+              }
             }
+            const rootShell = await caches.match("/");
+            if (rootShell) return cleanCachedResponse(rootShell);
             return new Response("Offline", {
               status: 503,
               headers: { "Content-Type": "text/plain" },

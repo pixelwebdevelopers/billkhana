@@ -230,11 +230,23 @@ export default function TenantPosPage() {
           7000
         );
         if (res.status === 401) {
-          const hasOfflineSession =
-            typeof window !== "undefined" &&
-            Boolean(localStorage.getItem(`bk_offline_auth_${slug}`));
-          if (hasOfflineSession && !navigator.onLine) {
+          let hasLocalSession = false;
+          try {
+            hasLocalSession = Boolean(
+              localStorage.getItem(`bk_offline_auth_${slug}`) ||
+                localStorage.getItem(`bk_active_session_${slug}`)
+            );
+          } catch {
+            // ignore
+          }
+          if (hasLocalSession && !navigator.onLine) {
             throw new Error("offline");
+          }
+          try {
+            localStorage.removeItem(`bk_active_session_${slug}`);
+            localStorage.removeItem(`bk_offline_auth_${slug}`);
+          } catch {
+            // ignore
           }
           window.location.assign(`/${slug}/login`);
           return;
@@ -256,6 +268,20 @@ export default function TenantPosPage() {
           setCategories(data.categories || []);
           setProducts(data.products || []);
           setCustomers(data.customers || []);
+          try {
+            localStorage.setItem(
+              `bk_active_session_${slug}`,
+              JSON.stringify({
+                userId: data.user.userId,
+                username: data.user.username,
+                fullName: data.user.fullName,
+                role: data.user.role,
+                ts: Date.now(),
+              })
+            );
+          } catch {
+            // ignore
+          }
           await savePosCache(slug, {
             ...data,
             categories: data.categories || [],
@@ -271,7 +297,9 @@ export default function TenantPosPage() {
         if (cached && mounted) {
           let activeUser = cached.user;
           try {
-            const rawAuth = localStorage.getItem(`bk_offline_auth_${slug}`);
+            const rawAuth =
+              localStorage.getItem(`bk_offline_auth_${slug}`) ||
+              localStorage.getItem(`bk_active_session_${slug}`);
             if (rawAuth) {
               const parsed = JSON.parse(rawAuth) as PosUser;
               if (parsed?.userId) activeUser = parsed;
@@ -816,7 +844,21 @@ export default function TenantPosPage() {
   }
 
   async function handleLogout() {
-    await fetch(`/api/t/${slug}/auth/logout`, { method: "POST" });
+    try {
+      localStorage.removeItem(`bk_active_session_${slug}`);
+      localStorage.removeItem(`bk_offline_auth_${slug}`);
+    } catch {
+      // ignore
+    }
+    try {
+      await fetchWithTimeout(
+        `/api/t/${slug}/auth/logout`,
+        { method: "POST" },
+        3000
+      );
+    } catch {
+      // allow logout even when offline
+    }
     window.location.assign(`/${slug}/login`);
   }
 
